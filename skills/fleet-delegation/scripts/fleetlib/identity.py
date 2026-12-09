@@ -3,10 +3,15 @@ nobody fleet knows (role "none")."""
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Literal, Mapping
 
 NO_IDENTITY = "no fleet identity in this process"
+# A Claude Code session id fleet accepts (it becomes part of a bus name and of
+# the by-pid session file), and a process id as CLAUDE_PID may carry it.
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+PID = re.compile(r"[0-9]{1,10}")
 # Set by Grok on the processes it runs for its own sessions (hooks). Grok runs
 # Claude plugins' hooks with Claude-style payloads whose session_id is the
 # *Grok* session, so without FLEET_ROLE=worker these mean "not fleet's".
@@ -15,6 +20,12 @@ GROK_MARKERS = ("GROK_SESSION_ID", "GROK_HOOK_EVENT")
 
 class IdentityError(Exception):
     pass
+
+
+def valid_session_id(value: object) -> str | None:
+    """`value` stripped, if it is a session id fleet accepts; else None."""
+    value = value.strip() if isinstance(value, str) else ""
+    return value if SESSION_ID.fullmatch(value) else None
 
 
 @dataclass(frozen=True)

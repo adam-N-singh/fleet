@@ -11,6 +11,7 @@
   inspect  capability snapshot of a harness
   recommend  fit-check evidence per harness x model pair (the supervisor decides)
   mcp      the fleet MCP server on stdio (started by an MCP client: plugin.json mcpServers, or a worker's driver)
+  hook     a Claude Code plugin hook (hooks/hooks.json): hook JSON on stdin, hook JSON or nothing out
 """
 import argparse
 import json
@@ -277,6 +278,28 @@ def cmd_mcp(args):
     return run_stdio()
 
 
+def cmd_hook(argv):
+    """`hook <event>`, run by Claude Code after every tool call and prompt.
+    stdout carries the hook JSON or nothing; it never raises and always
+    exits 0, so a fleet problem can't fail the session. Problems are one line
+    on stderr."""
+    try:
+        if len(argv) != 1:
+            raise ValueError("usage: fleet.py hook <post-tool-use|user-prompt-submit|pre-agent>")
+        from fleetlib import hooks   # lazy, and light: see fleetlib/hooks.py
+        out = hooks.run(argv[0], sys.stdin.buffer.read())
+        if out is not None:
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+    except BaseException as e:   # a hook must never fail, whatever went wrong
+        lines = str(e).splitlines()
+        try:
+            sys.stderr.write(f"fleet hook: {type(e).__name__}: {lines[0][:300] if lines else ''}\n")
+        except (OSError, ValueError):
+            pass
+    return 0
+
+
 def cmd_counts(args):
     from fleetlib.paths import runs_dir
     from fleetlib.state import running_counts
@@ -292,6 +315,9 @@ def main(argv=None):
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["hook"]:   # before argparse, which exits 2 on bad arguments: a hook exits 0
+        return cmd_hook(argv[1:])
     parser = argparse.ArgumentParser(prog="fleet")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("version", help="print the fleet version")
@@ -363,6 +389,8 @@ def main(argv=None):
     co.add_argument("--provider")
     co.add_argument("--runs-dir", help="default: $FLEET_RUNS_DIR or ./.fleet-runs")
     sub.add_parser("mcp", help="serve the fleet MCP tools on stdio (started by an MCP client)")
+    hk = sub.add_parser("hook", help="a Claude Code plugin hook (run by hooks/hooks.json; always exits 0)")
+    hk.add_argument("event", help="post-tool-use, user-prompt-submit or pre-agent")
     args = parser.parse_args(argv)
     handlers = {"start": cmd_start, "pilot": cmd_pilot, "status": cmd_status, "whoami": cmd_whoami,
                 "counts": cmd_counts, "send": cmd_send, "inbox": cmd_inbox, "ask": cmd_ask, "who": cmd_who,

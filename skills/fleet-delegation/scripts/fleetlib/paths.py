@@ -45,6 +45,12 @@ def fleet_home() -> Path:
     return Path.home() / ".fleet"
 
 
+def session_file(pid: str) -> Path:
+    """Where the hooks record the session id of the Claude Code process `pid`
+    (the MCP server reads it when it has no CLAUDE_CODE_SESSION_ID)."""
+    return fleet_home() / "sessions" / "by-pid" / pid
+
+
 def bus_root(cwd: str | Path) -> Path:
     env = os.environ.get("FLEET_BUS")
     if env:

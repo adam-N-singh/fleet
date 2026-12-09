@@ -32,20 +32,17 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, BinaryIO, Callable, Mapping
 
 from . import VERSION, commands
 from .bus import Bus, SendRefused
-from .identity import NO_IDENTITY, Identity, IdentityError, current_identity
-from .paths import NotInRepo, bus_root, fleet_home
+from .identity import NO_IDENTITY, PID, Identity, IdentityError, current_identity, valid_session_id
+from .paths import NotInRepo, bus_root, session_file
 from .pilot import StartRefused
 
 DEFAULT_PROTOCOL = "2025-06-18"
 NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"          # bus agent names
 MESSAGE_ID_PATTERN = r"^\d{20}-[0-9a-f]{4}$"            # bus message ids
-SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-PID = re.compile(r"[0-9]{1,10}")
 POLL = 1.0     # seconds between looks for the session file, while it is awaited
 DRAIN = 5.0    # at EOF, how long in-flight tool calls get to finish
 UNIDENTIFIED = ("this Claude Code session couldn't be identified (no CLAUDE_CODE_SESSION_ID and no "
@@ -70,22 +67,12 @@ class Resolved:
     final: bool    # False while a session file may still appear
 
 
-def session_file(pid: str) -> Path:
-    """Where the hooks record the session id of the Claude Code process `pid`."""
-    return fleet_home() / "sessions" / "by-pid" / pid
-
-
-def _session_id(value: str | None) -> str | None:
-    value = (value or "").strip()
-    return value if SESSION_ID.fullmatch(value) else None
-
-
 def _session_from_file(pid: str) -> str | None:
     try:
         lines = session_file(pid).read_text(encoding="utf-8").splitlines()
     except (OSError, RuntimeError, ValueError):   # RuntimeError: no home directory
         return None
-    return _session_id(lines[0] if lines else "")
+    return valid_session_id(lines[0] if lines else "")
 
 
 def resolve_identity(env: Mapping[str, str] | None = None) -> Resolved:
@@ -106,7 +93,7 @@ def resolve_identity(env: Mapping[str, str] | None = None) -> Resolved:
         if not re.fullmatch(NAME_PATTERN, ident.name):
             return Resolved(NONE, "invalid FLEET_AGENT", True)
         return Resolved(ident, "FLEET_AGENT", True)
-    sid = _session_id(env.get("CLAUDE_CODE_SESSION_ID"))
+    sid = valid_session_id(env.get("CLAUDE_CODE_SESSION_ID"))
     if sid:
         return Resolved(current_identity({}, session_id=sid), "CLAUDE_CODE_SESSION_ID", True)
     awaiting = False

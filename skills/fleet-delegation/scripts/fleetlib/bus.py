@@ -385,6 +385,27 @@ class Bus:
         self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/",
                      task=info.get("task_id"))
 
+    def has_unread(self, name: str) -> bool:
+        """Whether `name` may have unread messages, from directory listings
+        alone: no message file is opened (the hooks call this after every tool
+        call). A missing inbox is False; any other OSError is raised."""
+        try:
+            senders = os.scandir(self._inbox(name))
+        except FileNotFoundError:
+            return False
+        with senders:
+            for d in senders:
+                if not (d.name.startswith("from-") and d.is_dir()):
+                    continue
+                try:
+                    files = os.scandir(d.path)
+                except FileNotFoundError:
+                    continue
+                with files:
+                    if any(f.name.endswith(".json") for f in files):
+                        return True
+        return False
+
     def fetch(self, name: str, *, include_read: bool = False) -> list[Message]:
         out: list[Message] = []
         inbox = self._inbox(name)
