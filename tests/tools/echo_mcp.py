@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Minimal MCP stdio server for the protocol probes.
 
-Exposes one tool, `echo_env`, that returns the FLEET_* identity variables the
-server process was started with. The probes inject this server into a Codex
+Exposes `echo_env`, which returns the FLEET_* identity variables the server
+process was started with, and `env_names`, which returns the NAMES (never the
+values) of its harness-related variables plus the total count. The probes inject this server into a Codex
 thread / Grok session and ask the model to call it, which shows whether the
 injection worked and which identity the worker-side server sees.
 """
@@ -15,6 +16,13 @@ TOOL = {
     "description": "Return the FLEET_AGENT and FLEET_ROLE environment variables of this server.",
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
+NAMES_TOOL = {
+    "name": "env_names",
+    "description": "Return the names (not values) of this server's FLEET/CLAUDE/GROK/CURSOR/XAI "
+                   "environment variables and how many variables it has in total.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+PREFIXES = ("FLEET", "CLAUDE", "GROK", "CURSOR", "XAI")
 
 
 def reply(msg_id, result=None, error=None):
@@ -46,10 +54,14 @@ def main():
                 "serverInfo": {"name": "echo-mcp", "version": "0"},
             })
         elif method == "tools/list":
-            reply(msg_id, {"tools": [TOOL]})
+            reply(msg_id, {"tools": [TOOL, NAMES_TOOL]})
         elif method == "tools/call":
-            env = {k: os.environ.get(k, "") for k in ("FLEET_AGENT", "FLEET_ROLE")}
-            reply(msg_id, {"content": [{"type": "text", "text": json.dumps(env)}]})
+            if (msg.get("params") or {}).get("name") == "env_names":
+                out = {"count": len(os.environ),
+                       "names": sorted(k for k in os.environ if k.upper().startswith(PREFIXES))}
+            else:
+                out = {k: os.environ.get(k, "") for k in ("FLEET_AGENT", "FLEET_ROLE")}
+            reply(msg_id, {"content": [{"type": "text", "text": json.dumps(out)}]})
         elif method == "ping":
             reply(msg_id, {})
         else:

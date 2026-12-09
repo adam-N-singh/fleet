@@ -191,7 +191,7 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
 ### Task 4: Spike — Grok ACP on this machine (needs `grok login`)
 
 **Files:**
-- Create: `tests/tools/probe_grok_acp.py`, `tests/fixtures/grok/{initialize.json, session_new.json, set_model.json, prompt_simple.jsonl, prompt_midturn.jsonl, inspect.txt, models.txt, whoami.txt, usage.txt, env_probe.jsonl, other_client.jsonl}`
+- Create: `tests/tools/probe_grok_acp.py`, `tests/fixtures/grok/{initialize.json, session_new.json, set_model.json, prompt_simple.jsonl, prompt_midturn.jsonl, prompt_cancel.jsonl, env_probe.jsonl, hook_env.json, mcp_env_names.jsonl, resume.jsonl, inspect.txt, models.txt, whoami.txt, usage.txt, initialize_leader.json, session_new_leader.json, other_client_own.jsonl, env_probe_preleader.jsonl, hook_env_preleader.json}` (as recorded; `other_client.jsonl`, the user typing in `grok dashboard`, moves to Task 18 — ruling R20)
 - Modify: findings doc (Grok section)
 
 **Interfaces:**
@@ -335,7 +335,7 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
   - `test_inspect_failure_reports_error_not_raise` (PATH without codex → `errors` non-empty)
   - `test_cli_inspect_all_json` (stub CLIs on PATH → JSON list with codex, grok, claude)
 - [ ] **Step 2: Run** `pytest tests/test_inspectors.py -q` → FAIL.
-- [ ] **Step 3: Implement** inspectors and the CLI. Live Codex calls (spike findings §Codex): `plugin/list` with `{cwds: [cwd], marketplaceKinds: ["local"]}` (the default pulls ~20k remote plugins); `mcpServerStatus/list` with `{detail: "toolsAndAuthOnly"}`, following `nextCursor`; `model/list` excluding `hidden` models; the model flagged `isDefault` is `default_model` only when `config/read` names no model. Fixture lists may be cut to a few entries plus `<key>_total`; prefer `<key>_total` for counts when present. `commands/fleet-inspect.md`: "Run `fleet-run.cmd inspect --all` (or one harness) and summarize for the user; `--refresh` when they changed logins/plugins".
+- [ ] **Step 3: Implement** inspectors and the CLI. Live Codex calls (spike findings §Codex): `plugin/list` with `{cwds: [cwd], marketplaceKinds: ["local"]}` (the default pulls ~20k remote plugins); `mcpServerStatus/list` with `{detail: "toolsAndAuthOnly"}`, following `nextCursor`; `model/list` excluding `hidden` models; the model flagged `isDefault` is `default_model` only when `config/read` names no model. Fixture lists may be cut to a few entries plus `<key>_total`; prefer `<key>_total` for counts when present. Grok (spike findings §Grok, finding #4): models come from `session/new` `models.availableModels`; each model's `efforts` are `_meta.reasoningEfforts[].value` (empty when `_meta.supportsReasoningEffort` is false) and its `default_effort` is the entry with `default: true`; `context_window` is `_meta.totalContextTokens`. The ACP `initialize`/`session/new` calls for inspect use a throwaway private session that is closed with `session/close` right after. `commands/fleet-inspect.md`: "Run `fleet-run.cmd inspect --all` (or one harness) and summarize for the user; `--refresh` when they changed logins/plugins".
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat: per-harness inspect (models+efforts, tools, skills, MCP, plugins, hooks, quota) with cache`
 
@@ -429,30 +429,32 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
 
 **Files:**
 - Create: `scripts/fleetlib/drivers/grok.py`, `tests/test_driver_grok.py`
-- Modify: `tests/stubs/fake_acp_agent.py` (full: scriptable via `FAKE_ACP_SCRIPT`; `session/new`, `session/load`, `session/prompt` streaming `session/update` then returning `stopReason`, mid-turn prompt behaviour per finding #3, `session/request_permission` round-trip, model selection per finding #4, other-client turn, die mid-turn)
+- Modify: `tests/stubs/fake_acp_agent.py` (full: scriptable via `FAKE_ACP_SCRIPT`; `session/new`, `session/resume`, `session/close`, `session/cancel`, `session/prompt` streaming `session/update` then `_x.ai/session_notification` `turn_completed {prompt_id, stop_reason, usage}` then returning `{stopReason}`, a mid-turn `session/prompt` queued and run after the current turn (finding #3), `session/request_permission` round-trip, `session/set_config_option` for `model` / `reasoning_effort` with `-32602` for an unknown effort (finding #4), a turn the client didn't send, die mid-turn). Shapes: `tests/fixtures/grok/` and the findings doc §Grok.
 
 **Interfaces:**
 - Consumes: findings #2/#3/#4/#6/#7; `base.Driver`.
 - Produces: `GrokDriver(spec, emit)` implementing `Driver`.
-  - Command: `grok agent --leader stdio` (shared), or `grok agent stdio` (private, used when the leader isn't usable or with `FLEET_GROK_MODE=private`). The spawn env carries the four `FLEET_*` vars.
+  - Command: `grok agent --leader stdio` (shared), or `grok agent --no-leader stdio` (private, used when the leader isn't usable or with `FLEET_GROK_MODE=private`). The spawn env is the pilot's worker env (Task 11, ruling R17: the four `FLEET_*` vars, `CLAUDECODE`/`CLAUDE*` stripped).
   - `session/new` with the fleet MCP server in the recorded `mcpServers` shape.
-  - Model and effort go through the mechanism recorded in #4; if none exists, `set_model` returns False.
-  - `session/prompt` runs on a worker thread; its response ends the turn.
-  - Permission requests pick the allow option that `--always-approve` would pick (recorded in fixtures).
-  - `steer` sends a mid-turn prompt when #3 says that's supported; otherwise it returns False.
+  - Model and effort: `session/set_config_option {sessionId, configId: "model", value}`, then `configId: "reasoning_effort"` (finding #4). A JSON-RPC error on either returns False.
+  - `session/prompt` runs on a worker thread; its response `{stopReason}` ends that prompt. The final text is the `agent_message_chunk` text whose `_meta.promptId` is that prompt's; usage comes from `_x.ai/session_notification` `turn_completed.usage` (`inputTokens`, `outputTokens`, …). `stopReason: "cancelled"` → `interrupted`.
+  - Permission requests pick the option whose `kind` is `allow_once` (ruling R18), never `allow_always` (that saves a rule in the user's Grok settings); with no `allow_once` option the reply is `{outcome: {outcome: "cancelled"}}`.
+  - `steer` sends the text as a mid-turn `session/prompt`; Grok queues it and runs it right after the current turn (finding #3, ruling R15), so `steer` returns True once the request is sent. The driver stays running while any prompt it sent is outstanding and emits one `turn_completed` when the last returns. `interrupt` sends `session/cancel` and repeats it while a queued prompt starts running.
+  - A turn the driver didn't send (a `runningPromptId` in `_x.ai/queue/changed`, or chunks with a `promptId` it never sent) → `user_turn` (finding #7; Task 18 confirms on the real dashboard).
+  - `resume(session_id)` uses `session/resume {sessionId, cwd, mcpServers}` (ruling R19); a session another client still holds answers `-32600`, which the driver reports as an error.
   - `watch_hint`: shared → `"visible in grok dashboard (session <id>)"`; private → `"fleet-run.cmd watch <name>; afterwards: grok -r <id>"`.
 
 - [ ] **Step 1: Write failing tests** mirroring Task 9 by name, prefix `test_grok_`:
   - open shared + turn completes
   - private fallback
   - mcp injection shape
-  - steer, as supported or refused per #3
-  - set_model, per #4
+  - `test_grok_steer_queues_mid_turn_prompt` (returns True; one `turn_completed` after both prompts return)
+  - `test_grok_set_model_uses_set_config_option` (model then effort; an unknown effort → False)
   - `test_grok_permission_auto_allow_only_allow_option` (never picks an option outside what `--always-approve` allows)
   - user turn, per #7
   - auth error classified ("subscription required" → kind "auth")
   - death → alive False
-  - `test_grok_resume_uses_session_load`
+  - `test_grok_resume_uses_session_resume`
 - [ ] **Step 2: Run** `pytest tests/test_driver_grok.py -q` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS.
@@ -475,6 +477,7 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
       - idle → `queue_wake` if `at_cap`, else `start_turn`
     - peer or broadcast: running → `steer`; idle → `hold`
     - A message that misses a running turn (its steer failed) is re-decided on the next tick against whatever state the worker is in then. A supervisor message therefore steers the new turn or starts the next one. A peer message waits, because the wake rule wins. This covers both Codex "turn changed underneath" and Grok "no mid-turn prompt".
+  - `worker_env(base: Mapping[str, str], *, name, supervisor, bus_root) -> dict[str, str]` (ruling R17): `base` minus `CLAUDECODE` and every `CLAUDE*` variable except `CLAUDE_CONFIG_DIR`, plus `FLEET_ROLE=worker`, `FLEET_AGENT`, `FLEET_SUPERVISOR`, `FLEET_BUS`. Drivers spawn with it; test `test_worker_env_strips_claude_vars` (a base with `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDECODE`, `CLAUDE_CONFIG_DIR` keeps only the last).
   - `format_injection(msg) -> str` = `[fleet] from {sender} ({kind}; reply with fleet_send to "{sender}"):\n{body}`
   - `run_pilot(task_dir: Path) -> int`. It reads `spec.json` and opens the driver. Then it loops every 0.5 s:
     - **Driver events:** update state and usage, and write `events.jsonl` in fleet format.
@@ -628,7 +631,8 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
 - Modify: `scripts/fleet.py` (`mcp` subcommand)
 
 **Interfaces:**
-- Consumes: `commands.*`, `inspectors.inspect`, `recommend.*`, `paths.find_bash`, and the identity rule per Task 4 finding #6.
+- Consumes: `commands.*`, `inspectors.inspect`, `recommend.*`, `paths.find_bash`, and the identity rule per Task 4 finding #6 (ruling R16).
+- Modifies: `scripts/fleetlib/identity.py` and `tests/test_paths_identity.py` (ruling R16): `Identity.role` gains `"none"`. After the `FLEET_ROLE=worker` check, an env carrying `GROK_SESSION_ID` or `GROK_HOOK_EVENT` resolves to `Identity("", "none", None)`: Grok runs Claude plugins' hooks in its own sessions with Claude-style payloads whose `session_id` is the Grok session. Tests: `test_grok_marker_without_worker_role_is_none`, `test_worker_role_wins_over_grok_markers`.
 - Adds `commands.start(ident, *, provider, brief_text, model=None, effort=None, task_type=None, cwd=None, resume=None) -> dict`:
   - A live provider runs the same logic as `fleet.py start` and returns its DISPATCHED fields as lower-case keys.
   - Any other provider writes the brief to a temp file and runs `fleet-dispatch.sh` through `find_bash()`, parsing its `KEY value` lines into the dict.
@@ -644,12 +648,14 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
     - supervisors: those plus `fleet_inspect, fleet_recommend, fleet_start, fleet_set, fleet_status, fleet_interrupt, fleet_stop, fleet_handoff, fleet_release, fleet_adopt, fleet_pause, fleet_resume`
     - each has a JSON Schema matching the spec's table (`fleet_ask.wait_seconds` maximum 50)
   - `.mcp.json`: `{"mcpServers": {"fleet": {"command": "${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd", "args": ["mcp"]}}}`
-  - Supervisor session id inside Claude Code: `CLAUDE_CODE_SESSION_ID` from the server's env, else the contents of `fleet_home()/sessions/by-pid/<CLAUDE_PID>` (written by the hooks in Task 15; `UserPromptSubmit` fires before the first tool call, so it exists in time). Neither → identity `supervisor`, and `fleet_who` says the session couldn't be identified. Step 4 records which source worked on this machine in the findings doc.
+  - Supervisor session id inside Claude Code: `CLAUDE_CODE_SESSION_ID` from the server's env, else the contents of `fleet_home()/sessions/by-pid/<CLAUDE_PID>` (written by the hooks in Task 15; `UserPromptSubmit` fires before the first tool call, so it exists in time). Supervisor tools need a positive supervisor signal (ruling R16): an explicit `FLEET_AGENT`, `CLAUDE_CODE_SESSION_ID`, the `CLAUDE_PID` session file, or `CLAUDECODE=1` (then the name is `supervisor` and `fleet_who` says the session couldn't be identified). Grok starts MCP servers with a bare env (finding #6), so the plugin-level server inside a Grok session has none of these: with no signal, or with role `none`, `tools/list` returns no tools and every call is an error `no fleet identity in this process`. Step 4 records which source worked on this machine in the findings doc.
 
 - [ ] **Step 1: Write failing tests** (spawn `fleet.py mcp` as a subprocess, speak MCP):
   - `test_initialize_and_list_supervisor_tools` (16 tools)
   - `test_worker_env_lists_only_worker_tools` (`FLEET_ROLE=worker` → 4 tools, even with `CLAUDE_CODE_SESSION_ID` set)
   - `test_worker_calling_supervisor_tool_is_error`
+  - `test_bare_env_lists_no_tools` (env = only `PATH` and the OS basics, like Grok gives MCP servers → 0 tools; a call → error)
+  - `test_grok_markers_list_no_tools` (`GROK_SESSION_ID` and `CLAUDE_CODE_SESSION_ID` set, no `FLEET_ROLE` → 0 tools)
   - `test_send_then_inbox_via_mcp`
   - `test_ask_wait_seconds_clamped`
   - `test_start_validation_error_is_tool_error_not_crash`
@@ -671,7 +677,7 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
 - Consumes: bus, identity (`session_id` from the payload), Task 4 finding #6.
 - Produces:
   - `inbox_context(payload: dict, ident: Identity, bus: Bus, event: str) -> dict | None`:
-    - returns `None` for workers, or when the bus root has no `agents/`
+    - returns `None` for workers and for identity `none` (Grok-run hooks, ruling R16), or when the bus root has no `agents/`
     - otherwise fetches and acks the supervisor's unread messages
     - each body is cut at 600 chars with ` … (full text: fleet_inbox)`; at most 5 messages, then `+<n> more (fleet_inbox)`
     - `for_user` messages are prefixed `RELAY TO USER VERBATIM:`
@@ -688,11 +694,12 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
     - `PreToolUse` (matcher `Agent|Task`) → `hook pre-agent`
 
     Each command is `"\"${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd\" hook <event>"`, with the same `powershell` variant and `"shell": "bash"` that superpowers uses.
-  - `record_session(payload: dict, env: Mapping[str,str]) -> None` — runs first on every hook event for a supervisor identity. When `CLAUDE_PID` is set, it writes `payload["session_id"]` to `fleet_home()/sessions/by-pid/<CLAUDE_PID>`, only if that differs from what's there.
+  - `record_session(payload: dict, env: Mapping[str,str]) -> None` — runs first on every hook event for a supervisor identity (never for `worker` or `none`). When `CLAUDE_PID` is set, it writes `payload["session_id"]` to `fleet_home()/sessions/by-pid/<CLAUDE_PID>`, only if that differs from what's there.
 
 - [ ] **Step 1: Write failing tests:**
   - `test_no_bus_no_output`
   - `test_worker_identity_no_output` (`FLEET_ROLE=worker`)
+  - `test_grok_hook_env_no_output` (`GROK_HOOK_EVENT` and `GROK_SESSION_ID` set, payload `session_id` set, no `FLEET_ROLE` → no output, no session file written; `agent_reminder` returns None too)
   - `test_unread_injected_and_acked` (a second call returns None)
   - `test_large_and_unicode_body_truncated_with_pointer`
   - `test_more_than_five_summarized`

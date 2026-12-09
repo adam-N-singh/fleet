@@ -2,10 +2,10 @@
 
 Recorded on this machine (Windows 11, Codex CLI 0.165.0, ChatGPT Plus login; Grok Build 2.0.15)
 on 2026-12-09, before building on the spec's unknowns. Fixtures live in `tests/fixtures/codex_app/`
-and `tests/fixtures/grok_acp/`. They were recorded by `tests/tools/probe_codex_app.py` and
+and `tests/fixtures/grok/`. They were recorded by `tests/tools/probe_codex_app.py` and
 `tests/tools/probe_grok_acp.py`, and scrubbed: no emails, tokens, account ids or home paths
 (home → `<HOME>`). `config_read.json` and `mcp_status.json` are cut down to the fields inspection
-reads (see `shrink()` in the probe).
+reads (see `shrink()` in the probe). Grok fixtures also drop machine identifiers and the list of MCP namespaces the user has connected.
 
 ## Codex app-server
 
@@ -67,4 +67,39 @@ reads (see `shrink()` in the probe).
 
 ## Grok Build (ACP)
 
-Recorded in Task 4.
+### Unknowns
+
+| # | Answer | Evidence | Consequence |
+|---|---|---|---|
+| 2 | **Partly verified; the dashboard check is the user's, in Task 18.** `grok agent --leader stdio` works as an ACP client: same handshake and session flow as private mode. A second client on the leader sees our session in `session/list`. That same client cannot attach to it while we hold it: `session/resume` and `session/load` answer `-32600 Invalid request`, and `session/prompt` answers `-32602`. With a session from another client (`FLEET_AGENT=holder-0`) already open on the leader, a second client's session still gets that second client's own env in its shell and hooks (`FLEET_AGENT=probe-1`). `grok leader list` printed "No background service processes found" during both leader runs, so the leader is not one of the processes that command lists. | `initialize_leader.json`, `session_new_leader.json`, `other_client_own.jsonl`, `env_probe_preleader.jsonl` | Task 10 keeps shared mode (leader) as the default and private mode as the fallback. Whether `grok dashboard` lists the session and lets the user type into it is checked with the user in Task 18. Until then, `watch_hint` says "visible in grok dashboard" only for shared mode. |
+| 3 | **Queued, not merged.** A `session/prompt` sent while a turn runs is accepted. Grok puts it in the session queue (`_x.ai/queue/changed` lists it) and runs it as the next turn as soon as the current one ends. The first call returns with the first turn (`DONE`); the second returns after its own turn (`MIDTURN`). Nothing errors and nothing interrupts. | `prompt_midturn.jsonl` | Task 10's `steer` sends the message as a mid-turn `session/prompt` and returns True (ruling R15). The worker reads it right after its current turn, not inside it. The driver stays RUNNING until every outstanding prompt has returned and emits one `turn_completed` when the queue drains. |
+| 4 | **Yes, per session, and per model.** `session/new` returns `configOptions`: `model` (56 options here, including Claude, GPT, Gemini, Kimi, GLM and DeepSeek models), `reasoning_effort` (category `thought_level`; options for the current model only), and `fast`. Each `models.availableModels[]._meta` carries `supportsReasoningEffort` and `reasoningEfforts: [{id, value, label, default}]`, so per-model efforts can be read without switching. `session/set_config_option {sessionId, configId: "model" \| "reasoning_effort", value}` sets either one and returns the new `configOptions`. `session/set_model {sessionId, modelId}` also works. An effort the model doesn't offer is refused with `-32602 Invalid params`. | `session_new.json`, `set_model.json` | Task 10 sets model, then effort, with `set_config_option`. Task 7 reads per-model efforts from `availableModels[]._meta.reasoningEfforts`. Task 8 validates against those lists. |
+| 6 | **Env inheritance reaches the shell and hooks, but not MCP servers.** A worker's shell tool sees the spawn env (`FLEET_AGENT=probe-1`), and so do Claude-format plugin hooks Grok runs (`hook_env.json`). Grok starts every stdio MCP server with a bare environment: 17 system variables and no `FLEET_*`, `CLAUDE*`, `GROK*` or `CURSOR*`, plus whatever `env` the server entry gives. Grok loads the user's Claude MCP servers and Claude plugin servers into every session. So a fleet MCP server loaded from the Claude plugin inside a worker sees no identity at all, and today's identity fallback would make it `supervisor`. The worker's shell also inherits the Claude session's own variables (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_MESSAGING_SOCKET`/`_TOKEN`, `CLAUDE_CODE_USER_EMAIL` and more) from whatever launched the pilot. | `mcp_env_names.jsonl` (`inherit_echo`, injected with `env: []`, reports `{"count": 17, "names": []}`; `fleet_probe`, injected with `FLEET_*` env, reports those two), `env_probe.jsonl`, `hook_env.json` | Mechanism 1 fails for MCP, so ruling R16 uses mechanism 2, made strict. The fleet MCP server shows supervisor tools only on a positive supervisor signal: an explicit `FLEET_AGENT`, `CLAUDE_CODE_SESSION_ID`, or the `CLAUDE_PID` session file. With none of these it lists no tools and refuses every call. Hooks keep the env rule (worker → no output). Hooks Grok runs also carry `GROK_SESSION_ID`, `GROK_HOOK_EVENT`, `GROK_HOOK_NAME` and `GROK_AGENT`, and Claude-style payloads whose `session_id` is the *Grok* session id. So without `FLEET_ROLE=worker`, a Grok marker makes the identity `none`. Otherwise a user's own Grok session would run fleet's hooks as a supervisor named after the Grok session. The pilot strips `CLAUDECODE` and `CLAUDE*` (except `CLAUDE_CONFIG_DIR`) from every child env (ruling R17). Task 14 gets the tests. |
+| 7 | **Not testable without the user; another ACP client can't join.** The only other client that could type into a session our pilot holds is Grok's own UI (dashboard or TUI on the leader), because a second ACP client is refused (see #2). What our client receives when the user types there is checked in Task 18. | `other_client_own.jsonl` | Task 10 still handles turns it didn't start (prompt ids it never sent, from `_x.ai/queue/changed` `runningPromptId` or chunks' `_meta.promptId`) as `user_turn`, and the stub tests it. If Task 18 shows no such turns arrive, the README says so (the spec's fallback). |
+
+### Protocol shapes (as recorded)
+
+- **Spawn.** `grok agent --no-leader stdio` (private) or `grok agent --leader stdio` (shared). Line-delimited JSON-RPC on stdio. `--plugin-dir DIR` loads only the directory's hooks; Grok warns that its skills, commands, agents and MCP servers do not load.
+- **Handshake.**
+  - Client sends `initialize` `{protocolVersion: 1, clientCapabilities: {fs: {readTextFile: false, writeTextFile: false}, terminal: false}, clientInfo}`.
+  - The result has `agentCapabilities`: `loadSession: true`, `sessionCapabilities: {list, resume, close}`, `mcpCapabilities: {http, sse}`, and `_meta["x.ai/hooks"]` (`stopSignals: continue | stopReason | additionalContext`). It also has `authMethods` (`cached_token`, `grok.com`), and `_meta` with the cwd and machine identifiers (scrubbed in the fixtures).
+- **`session/new`.**
+  - Params: `{cwd, mcpServers: [{name, command, args, env: [{name, value}]}]}`. `env` is a list of name/value pairs, not a map.
+  - Result: `{sessionId, modes: {currentModeId: "default", availableModes: default/plan/ask}, models: {currentModelId, availableModels}, configOptions, _meta}`.
+  - Injected servers' tools are reached through Grok's `search_tool` / `use_tool`. The model-facing name is `<server>__<tool>` (`fleet_probe__echo_env`). The call works and returns the injected env.
+- **Turn lifecycle.**
+  - The text streams as `session/update` `agent_message_chunk` (`content.text`, `_meta.promptId`). Reasoning streams as `agent_thought_chunk`, tools as `tool_call` / `tool_call_update` (`rawInput`, `rawOutput`, `status`).
+  - The turn ends with `_x.ai/session_notification` `turn_completed {prompt_id, stop_reason, usage}`, then `_x.ai/session/prompt_complete {promptId, stopReason}`, then the `session/prompt` result `{stopReason, _meta: {sessionId, requestId, promptId}}`.
+  - Grok also sends `_x.ai/queue/changed`, `_x.ai/sessions/changed` (session list upserts with title, cwd and model), `_x.ai/mcp/*` progress, a generated title (`session_info_update`), and `hook_run_started` / `hook_execution` for the user's own hooks.
+- **`stopReason`.** Recorded: `end_turn`, and `cancelled` after `session/cancel` (`prompt_complete` adds `cancellationCategory: "MidTurnAbort"`; the cancelled `turn_completed` carries `elapsed_ms` and no usage).
+- **Cancel.** `session/cancel {sessionId}` is a notification. The running prompt returns `cancelled` within about a second (`prompt_cancel.jsonl`).
+- **Permissions.**
+  - The agent asks with `session/request_permission {sessionId, toolCall: {toolCallId, kind, title, rawInput}, options}`.
+  - Options are `always-allow` (`allow_always`), `allow-once` (`allow_once`), `reject-once` (`reject_once`), and for shell commands also `reject-always` (`reject_always`).
+  - Reply `{outcome: {outcome: "selected", optionId}}`; Grok then sends `interaction_resolved`.
+  - Fleet picks `allow-once` (ruling R18). `always-allow` would save a rule in the user's Grok settings, outside the worker.
+- **Usage.** Per turn, in `turn_completed.usage`: `{inputTokens, outputTokens, totalTokens, cachedReadTokens, cacheCreationTokens, reasoningTokens}`. The `response_completed` events carry zeros; ignore them. Account quota is only in `grok usage` text (`usage.txt`).
+- **Resume.** After our client closes the session (`session/close` → `_meta["x.ai/closeOutcome"]: "closed"`), a new client's `session/resume {sessionId, cwd, mcpServers}` reattaches. The worker remembers the conversation (`resume.jsonl`: it names the first request, then replies `RESUMED`). Task 10 resumes with `session/resume` (ruling R19).
+- **The user's environment leaks in.** Every worker session loads the user's Claude MCP servers and Claude plugin servers, Cursor-connected servers, and the user's global hooks (they run on every worker turn). Project `.mcp.json` and `.cursor/mcp.json` servers did not load in the probe's temp repo, which was untrusted.
+- **Errors.** No rate, auth or subscription failure happened during recording, so their texts are not recorded. Task 10's classifier stays text-based (stub fixtures), and Task 18 notes any real ones.
+- **Not used:** `_x.ai/settings/update` advertises a `pending_steer_enabled` setting (null here). It may later allow true mid-turn steering, but fleet does not rely on it.

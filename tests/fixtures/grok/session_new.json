@@ -1,0 +1,3289 @@
+{
+  "params": {
+    "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-grok-probe-g2mn7h2m\\repo",
+    "mcpServers": [
+      {
+        "name": "fleet_probe",
+        "command": "<HOME>\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe",
+        "args": [
+          "<HOME>\\projects\\Personal\\fleet\\tests\\tools\\echo_mcp.py"
+        ],
+        "env": [
+          {
+            "name": "FLEET_AGENT",
+            "value": "probe-1"
+          },
+          {
+            "name": "FLEET_ROLE",
+            "value": "worker"
+          }
+        ]
+      },
+      {
+        "name": "inherit_echo",
+        "command": "<HOME>\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe",
+        "args": [
+          "<HOME>\\projects\\Personal\\fleet\\tests\\tools\\echo_mcp.py"
+        ],
+        "env": []
+      }
+    ]
+  },
+  "result": {
+    "sessionId": "41a24722-5419-45e3-85fc-23984d39f612",
+    "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+        {
+          "id": "default",
+          "name": "Agent"
+        },
+        {
+          "id": "plan",
+          "name": "Plan"
+        },
+        {
+          "id": "ask",
+          "name": "Ask"
+        }
+      ]
+    },
+    "models": {
+      "currentModelId": "grok-4.7",
+      "availableModels": [
+        {
+          "modelId": "default",
+          "name": "Auto",
+          "description": "Balanced quality and speed, recommended for most tasks",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 256000
+          }
+        },
+        {
+          "modelId": "grok-4.7",
+          "name": "Grok 4.7",
+          "description": "SpaceXAI's most powerful model, built for complex coding and knowledge work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 256000,
+            "contextWindows": [
+              256000,
+              500000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "grok-4.6",
+          "name": "Grok 4.6",
+          "description": "The predecessor to Grok 4.7, built for complex coding and knowledge work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 256000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "composer-2.5",
+          "name": "Composer 2.5",
+          "description": "Cursor's fast and efficient model -- great for everyday use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000,
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "description": "Anthropic's large model class, great for difficult agentic tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-opus-5",
+          "name": "Claude Opus 5",
+          "description": "Anthropic's large model class, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-opus-4-8",
+          "name": "Claude Opus 4.8",
+          "description": "Anthropic's large model class, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "description": "Google's latest Flash model. Fast and cost-efficient for everyday agentic coding.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "description": "Complex coding, computer use, and professional work at a fraction of Astra's price.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol",
+          "description": "Complex coding, computer use, and professional work at a fraction of Astra's price.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-6-sol",
+          "name": "GPT-6 Sol",
+          "description": "Complex coding, computer use, and professional work at a fraction of Astra's price.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "description": "Google's most capable model. Great for complex software engineering, long agentic coding tasks, and document-heavy work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "description": "Google's latest Flash model. Fast and cost-efficient for everyday agentic coding.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "gemini-4-argon",
+          "name": "Gemini 4 Argon",
+          "description": "Google's frontier model. Great for complex, multi-step coding work that benefits from deeper reasoning and a large context window",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "gpt-5.6-sol",
+          "name": "GPT-5.6 Sol",
+          "description": "OpenAI's flagship GPT-5.6 model. Strongest agentic coding, biology, and cybersecurity capabilities, with a new max reasoning effort.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-5.5",
+          "name": "GPT-5.5",
+          "description": "OpenAI's latest flagship model. Great for complex tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-fable-5-2",
+          "name": "Claude Fable 5.2",
+          "description": "Anthropic's most powerful model, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra",
+          "description": "OpenAI's most capable model, built for the hardest end-to-end work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-6-astra",
+          "name": "GPT-6 Astra",
+          "description": "OpenAI's most capable model, built for the hardest end-to-end work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-fable-5-1",
+          "name": "Claude Fable 5.1",
+          "description": "Anthropic's most powerful model, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "claude-fable-5",
+          "name": "Claude Fable 5",
+          "description": "Earlier Anthropic Fable model, for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "grok-4.5",
+          "name": "Grok 4.5",
+          "description": "The predecessor to Cursor Grok 4.6, built for complex coding and knowledge work.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 256000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              }
+            ],
+            "reasoningEffort": "high",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash",
+          "description": "Google's latest flash model, great for daily use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "muse-spark-1.3",
+          "name": "Muse Spark 1.3",
+          "description": "Meta's flagship model, great for agentic coding.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "minimal",
+                "value": "minimal",
+                "label": "Minimal",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "description": "Visual reasoning, computer use, and everyday coding at half Sol's price.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-5.6-terra",
+          "name": "GPT-5.6 Terra",
+          "description": "Balanced GPT-5.6 model for everyday work. Roughly corresponds to mini on earlier GPT models.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "description": "Anthropic's mid-size model class, great for everyday use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "muse-wonder-1.0",
+          "name": "Muse Wonder",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "minimal",
+                "value": "minimal",
+                "label": "Minimal",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "claude-sonnet-5",
+          "name": "Claude Sonnet 5",
+          "description": "Anthropic's mid-size model class, great for everyday use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "claude-sonnet-4-6",
+          "name": "Claude Sonnet 4.6",
+          "description": "Anthropic's smartest model, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000,
+            "contextWindows": [
+              200000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "gpt-5.3-codex",
+          "name": "Codex 5.3",
+          "description": "OpenAI's model specifically for coding. Good for ambitious coding tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-opus-4-7",
+          "name": "Claude Opus 4.7",
+          "description": "Earlier Anthropic Opus model, for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "xhigh",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-5.4",
+          "name": "GPT-5.4",
+          "description": "Earlier OpenAI model, for complex tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "claude-opus-4-6",
+          "name": "Claude Opus 4.6",
+          "description": "Anthropic's earlier flagship model, great for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000,
+            "contextWindows": [
+              200000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "claude-opus-4-5",
+          "name": "Claude Opus 4.5",
+          "description": "Earlier Anthropic Opus model, for difficult tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000
+          }
+        },
+        {
+          "modelId": "gpt-5.2",
+          "name": "GPT-5.2",
+          "description": "Older OpenAI model, for planning, debugging, and coding.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "description": "Fast, low-cost everyday coding tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gpt-5.6-luna",
+          "name": "GPT-5.6 Luna",
+          "description": "Fast, affordable GPT-5.6 tier with strong capability at the lowest GPT-5.6 cost. Roughly corresponds to nano on earlier GPT models.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "contextWindows": [
+              272000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium",
+            "modelOptions": [
+              {
+                "id": "fast",
+                "name": "Speed",
+                "kind": "boolean",
+                "values": [
+                  {
+                    "value": "false",
+                    "name": "Standard"
+                  },
+                  {
+                    "value": "true",
+                    "name": "Fast"
+                  }
+                ],
+                "currentValue": "false"
+              }
+            ]
+          }
+        },
+        {
+          "modelId": "gemini-3.1-pro",
+          "name": "Gemini 3.1 Pro",
+          "description": "Google's latest flagship model, great for daily use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000
+          }
+        },
+        {
+          "modelId": "gpt-5.4-mini",
+          "name": "GPT-5.4 Mini",
+          "description": "A smaller, faster GPT-5.4 model. Great for simpler coding tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "gpt-5.4-nano",
+          "name": "GPT-5.4 Nano",
+          "description": "The smallest GPT-5.4 model. Optimized for speed and low cost.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5",
+          "description": "Anthropic's small, fast model class, great for quick everyday tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 300000,
+            "contextWindows": [
+              300000,
+              1000000
+            ],
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "xhigh",
+                "value": "xhigh",
+                "label": "Extra High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "claude-haiku-4-5",
+          "name": "Claude Haiku 4.5",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000
+          }
+        },
+        {
+          "modelId": "claude-sonnet-4-5",
+          "name": "Claude Sonnet 4.5",
+          "description": "Great for daily use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000
+          }
+        },
+        {
+          "modelId": "gpt-5.1",
+          "name": "GPT-5.1",
+          "description": "Older OpenAI model, for planning, debugging, and coding.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "medium"
+          }
+        },
+        {
+          "modelId": "gemini-3-flash",
+          "name": "Gemini 3 Flash",
+          "description": "Earlier Google Flash model, for fast daily use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000
+          }
+        },
+        {
+          "modelId": "gemini-3.5-flash",
+          "name": "Gemini 3.5 Flash",
+          "description": "Google's flash model, great for daily use.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000
+          }
+        },
+        {
+          "modelId": "claude-sonnet-4",
+          "name": "Claude Sonnet 4",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 200000
+          }
+        },
+        {
+          "modelId": "gpt-5-mini",
+          "name": "GPT-5 Mini",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 272000
+          }
+        },
+        {
+          "modelId": "gemini-2.5-flash",
+          "name": "Gemini 2.5 Flash",
+          "description": "Older Google Flash model, for fast, low-cost tasks.",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000
+          }
+        },
+        {
+          "modelId": "kimi-k3",
+          "name": "Kimi K3",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1048576,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": true
+              }
+            ],
+            "reasoningEffort": "max"
+          }
+        },
+        {
+          "modelId": "kimi-k2.7-code",
+          "name": "Kimi K2.7 Code",
+          "description": "Coding model from Moonshot AI for long-horizon software engineering",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 262000
+          }
+        },
+        {
+          "modelId": "glm-5.2",
+          "name": "GLM 5.2",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "glm-5p3",
+          "name": "GLM 5.3",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "glm-5p3-flash",
+          "name": "GLM 5.3 Flash",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1000000,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        },
+        {
+          "modelId": "deepseek-v41-flash-1017",
+          "name": "DeepSeek V4.1 Flash 1017",
+          "_meta": {
+            "agentType": "grok-build-plan",
+            "totalContextTokens": 1048576,
+            "supportsReasoningEffort": true,
+            "reasoningEfforts": [
+              {
+                "id": "none",
+                "value": "none",
+                "label": "None",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "low",
+                "value": "low",
+                "label": "Low",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "medium",
+                "value": "medium",
+                "label": "Medium",
+                "description": null,
+                "default": false
+              },
+              {
+                "id": "high",
+                "value": "high",
+                "label": "High",
+                "description": null,
+                "default": true
+              },
+              {
+                "id": "max",
+                "value": "max",
+                "label": "Max",
+                "description": null,
+                "default": false
+              }
+            ],
+            "reasoningEffort": "high"
+          }
+        }
+      ],
+      "_meta": {
+        "acceptsUnlistedModelIds": true
+      }
+    },
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "grok-4.7",
+        "options": [
+          {
+            "value": "default",
+            "name": "Auto"
+          },
+          {
+            "value": "grok-4.7",
+            "name": "Grok 4.7"
+          },
+          {
+            "value": "grok-4.6",
+            "name": "Grok 4.6"
+          },
+          {
+            "value": "composer-2.5",
+            "name": "Composer 2.5"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-opus-5",
+            "name": "Claude Opus 5"
+          },
+          {
+            "value": "claude-opus-4-8",
+            "name": "Claude Opus 4.8"
+          },
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gpt-6.2-sol",
+            "name": "GPT-6.2 Sol"
+          },
+          {
+            "value": "gpt-6.1-sol",
+            "name": "GPT-6.1 Sol"
+          },
+          {
+            "value": "gpt-6-sol",
+            "name": "GPT-6 Sol"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-4-argon",
+            "name": "Gemini 4 Argon"
+          },
+          {
+            "value": "gpt-5.6-sol",
+            "name": "GPT-5.6 Sol"
+          },
+          {
+            "value": "gpt-5.5",
+            "name": "GPT-5.5"
+          },
+          {
+            "value": "claude-fable-5-2",
+            "name": "Claude Fable 5.2"
+          },
+          {
+            "value": "gpt-6.2-astra",
+            "name": "GPT-6.2 Astra"
+          },
+          {
+            "value": "gpt-6-astra",
+            "name": "GPT-6 Astra"
+          },
+          {
+            "value": "claude-fable-5-1",
+            "name": "Claude Fable 5.1"
+          },
+          {
+            "value": "claude-fable-5",
+            "name": "Claude Fable 5"
+          },
+          {
+            "value": "grok-4.5",
+            "name": "Grok 4.5"
+          },
+          {
+            "value": "gemini-3.8-flash",
+            "name": "Gemini 3.8 Flash"
+          },
+          {
+            "value": "muse-spark-1.3",
+            "name": "Muse Spark 1.3"
+          },
+          {
+            "value": "gpt-6.1-terra",
+            "name": "GPT-6.1 Terra"
+          },
+          {
+            "value": "gpt-5.6-terra",
+            "name": "GPT-5.6 Terra"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          },
+          {
+            "value": "muse-wonder-1.0",
+            "name": "Muse Wonder"
+          },
+          {
+            "value": "claude-sonnet-5",
+            "name": "Claude Sonnet 5"
+          },
+          {
+            "value": "claude-sonnet-4-6",
+            "name": "Claude Sonnet 4.6"
+          },
+          {
+            "value": "gpt-5.3-codex",
+            "name": "Codex 5.3"
+          },
+          {
+            "value": "claude-opus-4-7",
+            "name": "Claude Opus 4.7"
+          },
+          {
+            "value": "gpt-5.4",
+            "name": "GPT-5.4"
+          },
+          {
+            "value": "claude-opus-4-6",
+            "name": "Claude Opus 4.6"
+          },
+          {
+            "value": "claude-opus-4-5",
+            "name": "Claude Opus 4.5"
+          },
+          {
+            "value": "gpt-5.2",
+            "name": "GPT-5.2"
+          },
+          {
+            "value": "gpt-6-luna",
+            "name": "GPT-6 Luna"
+          },
+          {
+            "value": "gpt-5.6-luna",
+            "name": "GPT-5.6 Luna"
+          },
+          {
+            "value": "gemini-3.1-pro",
+            "name": "Gemini 3.1 Pro"
+          },
+          {
+            "value": "gpt-5.4-mini",
+            "name": "GPT-5.4 Mini"
+          },
+          {
+            "value": "gpt-5.4-nano",
+            "name": "GPT-5.4 Nano"
+          },
+          {
+            "value": "claude-haiku-5-5",
+            "name": "Claude Haiku 5.5"
+          },
+          {
+            "value": "claude-haiku-4-5",
+            "name": "Claude Haiku 4.5"
+          },
+          {
+            "value": "claude-sonnet-4-5",
+            "name": "Claude Sonnet 4.5"
+          },
+          {
+            "value": "gpt-5.1",
+            "name": "GPT-5.1"
+          },
+          {
+            "value": "gemini-3-flash",
+            "name": "Gemini 3 Flash"
+          },
+          {
+            "value": "gemini-3.5-flash",
+            "name": "Gemini 3.5 Flash"
+          },
+          {
+            "value": "claude-sonnet-4",
+            "name": "Claude Sonnet 4"
+          },
+          {
+            "value": "gpt-5-mini",
+            "name": "GPT-5 Mini"
+          },
+          {
+            "value": "gemini-2.5-flash",
+            "name": "Gemini 2.5 Flash"
+          },
+          {
+            "value": "kimi-k3",
+            "name": "Kimi K3"
+          },
+          {
+            "value": "kimi-k2.7-code",
+            "name": "Kimi K2.7 Code"
+          },
+          {
+            "value": "glm-5.2",
+            "name": "GLM 5.2"
+          },
+          {
+            "value": "glm-5p3",
+            "name": "GLM 5.3"
+          },
+          {
+            "value": "glm-5p3-flash",
+            "name": "GLM 5.3 Flash"
+          },
+          {
+            "value": "deepseek-v41-flash-1017",
+            "name": "DeepSeek V4.1 Flash 1017"
+          }
+        ]
+      },
+      {
+        "id": "reasoning_effort",
+        "name": "Reasoning Effort",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          },
+          {
+            "value": "xhigh",
+            "name": "Extra High"
+          }
+        ]
+      },
+      {
+        "id": "fast",
+        "name": "Speed",
+        "type": "select",
+        "currentValue": "false",
+        "options": [
+          {
+            "value": "false",
+            "name": "Standard"
+          },
+          {
+            "value": "true",
+            "name": "Fast"
+          }
+        ]
+      }
+    ],
+    "_meta": {
+      "currentWorkingDirectory": "<HOME>\\AppData\\Local\\Temp\\fleet-grok-probe-g2mn7h2m\\repo",
+      "isGitRepo": true,
+      "gitRoot": "<HOME>/AppData/Local/Temp/fleet-grok-probe-g2mn7h2m/repo",
+      "showNonGitWarning": false,
+      "feedbackEnabled": true,
+      "x.ai/sessionConfig": {
+        "options": [
+          {
+            "id": "default",
+            "category": "model",
+            "label": "Auto",
+            "selected": false
+          },
+          {
+            "id": "grok-4.7",
+            "category": "model",
+            "label": "Grok 4.7",
+            "selected": true
+          },
+          {
+            "id": "grok-4.6",
+            "category": "model",
+            "label": "Grok 4.6",
+            "selected": false
+          },
+          {
+            "id": "composer-2.5",
+            "category": "model",
+            "label": "Composer 2.5",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-5-5",
+            "category": "model",
+            "label": "Claude Opus 5.5",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-5",
+            "category": "model",
+            "label": "Claude Opus 5",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-4-8",
+            "category": "model",
+            "label": "Claude Opus 4.8",
+            "selected": false
+          },
+          {
+            "id": "gemini-4-neon",
+            "category": "model",
+            "label": "Gemini 4 Neon",
+            "selected": false
+          },
+          {
+            "id": "gpt-6.2-sol",
+            "category": "model",
+            "label": "GPT-6.2 Sol",
+            "selected": false
+          },
+          {
+            "id": "gpt-6.1-sol",
+            "category": "model",
+            "label": "GPT-6.1 Sol",
+            "selected": false
+          },
+          {
+            "id": "gpt-6-sol",
+            "category": "model",
+            "label": "GPT-6 Sol",
+            "selected": false
+          },
+          {
+            "id": "gemini-4-carbon",
+            "category": "model",
+            "label": "Gemini 4 Carbon",
+            "selected": false
+          },
+          {
+            "id": "gemini-4-hydrogen",
+            "category": "model",
+            "label": "Gemini 4 Hydrogen",
+            "selected": false
+          },
+          {
+            "id": "gemini-4-argon",
+            "category": "model",
+            "label": "Gemini 4 Argon",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "category": "model",
+            "label": "GPT-5.6 Sol",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.5",
+            "category": "model",
+            "label": "GPT-5.5",
+            "selected": false
+          },
+          {
+            "id": "claude-fable-5-2",
+            "category": "model",
+            "label": "Claude Fable 5.2",
+            "selected": false
+          },
+          {
+            "id": "gpt-6.2-astra",
+            "category": "model",
+            "label": "GPT-6.2 Astra",
+            "selected": false
+          },
+          {
+            "id": "gpt-6-astra",
+            "category": "model",
+            "label": "GPT-6 Astra",
+            "selected": false
+          },
+          {
+            "id": "claude-fable-5-1",
+            "category": "model",
+            "label": "Claude Fable 5.1",
+            "selected": false
+          },
+          {
+            "id": "claude-fable-5",
+            "category": "model",
+            "label": "Claude Fable 5",
+            "selected": false
+          },
+          {
+            "id": "grok-4.5",
+            "category": "model",
+            "label": "Grok 4.5",
+            "selected": false
+          },
+          {
+            "id": "gemini-3.8-flash",
+            "category": "model",
+            "label": "Gemini 3.8 Flash",
+            "selected": false
+          },
+          {
+            "id": "muse-spark-1.3",
+            "category": "model",
+            "label": "Muse Spark 1.3",
+            "selected": false
+          },
+          {
+            "id": "gpt-6.1-terra",
+            "category": "model",
+            "label": "GPT-6.1 Terra",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.6-terra",
+            "category": "model",
+            "label": "GPT-5.6 Terra",
+            "selected": false
+          },
+          {
+            "id": "claude-sonnet-5-5",
+            "category": "model",
+            "label": "Claude Sonnet 5.5",
+            "selected": false
+          },
+          {
+            "id": "muse-wonder-1.0",
+            "category": "model",
+            "label": "Muse Wonder",
+            "selected": false
+          },
+          {
+            "id": "claude-sonnet-5",
+            "category": "model",
+            "label": "Claude Sonnet 5",
+            "selected": false
+          },
+          {
+            "id": "claude-sonnet-4-6",
+            "category": "model",
+            "label": "Claude Sonnet 4.6",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.3-codex",
+            "category": "model",
+            "label": "Codex 5.3",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-4-7",
+            "category": "model",
+            "label": "Claude Opus 4.7",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.4",
+            "category": "model",
+            "label": "GPT-5.4",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-4-6",
+            "category": "model",
+            "label": "Claude Opus 4.6",
+            "selected": false
+          },
+          {
+            "id": "claude-opus-4-5",
+            "category": "model",
+            "label": "Claude Opus 4.5",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.2",
+            "category": "model",
+            "label": "GPT-5.2",
+            "selected": false
+          },
+          {
+            "id": "gpt-6-luna",
+            "category": "model",
+            "label": "GPT-6 Luna",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.6-luna",
+            "category": "model",
+            "label": "GPT-5.6 Luna",
+            "selected": false
+          },
+          {
+            "id": "gemini-3.1-pro",
+            "category": "model",
+            "label": "Gemini 3.1 Pro",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.4-mini",
+            "category": "model",
+            "label": "GPT-5.4 Mini",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.4-nano",
+            "category": "model",
+            "label": "GPT-5.4 Nano",
+            "selected": false
+          },
+          {
+            "id": "claude-haiku-5-5",
+            "category": "model",
+            "label": "Claude Haiku 5.5",
+            "selected": false
+          },
+          {
+            "id": "claude-haiku-4-5",
+            "category": "model",
+            "label": "Claude Haiku 4.5",
+            "selected": false
+          },
+          {
+            "id": "claude-sonnet-4-5",
+            "category": "model",
+            "label": "Claude Sonnet 4.5",
+            "selected": false
+          },
+          {
+            "id": "gpt-5.1",
+            "category": "model",
+            "label": "GPT-5.1",
+            "selected": false
+          },
+          {
+            "id": "gemini-3-flash",
+            "category": "model",
+            "label": "Gemini 3 Flash",
+            "selected": false
+          },
+          {
+            "id": "gemini-3.5-flash",
+            "category": "model",
+            "label": "Gemini 3.5 Flash",
+            "selected": false
+          },
+          {
+            "id": "claude-sonnet-4",
+            "category": "model",
+            "label": "Claude Sonnet 4",
+            "selected": false
+          },
+          {
+            "id": "gpt-5-mini",
+            "category": "model",
+            "label": "GPT-5 Mini",
+            "selected": false
+          },
+          {
+            "id": "gemini-2.5-flash",
+            "category": "model",
+            "label": "Gemini 2.5 Flash",
+            "selected": false
+          },
+          {
+            "id": "kimi-k3",
+            "category": "model",
+            "label": "Kimi K3",
+            "selected": false
+          },
+          {
+            "id": "kimi-k2.7-code",
+            "category": "model",
+            "label": "Kimi K2.7 Code",
+            "selected": false
+          },
+          {
+            "id": "glm-5.2",
+            "category": "model",
+            "label": "GLM 5.2",
+            "selected": false
+          },
+          {
+            "id": "glm-5p3",
+            "category": "model",
+            "label": "GLM 5.3",
+            "selected": false
+          },
+          {
+            "id": "glm-5p3-flash",
+            "category": "model",
+            "label": "GLM 5.3 Flash",
+            "selected": false
+          },
+          {
+            "id": "deepseek-v41-flash-1017",
+            "category": "model",
+            "label": "DeepSeek V4.1 Flash 1017",
+            "selected": false
+          }
+        ]
+      },
+      "x.ai/sessionDetail": {
+        "sessionId": "41a24722-5419-45e3-85fc-23984d39f612",
+        "kind": "build",
+        "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-grok-probe-g2mn7h2m\\repo",
+        "currentModelId": "grok-4.7"
+      },
+      "codebaseIndexed": [],
+      "x.ai/memoryNotesWritable": false
+    }
+  }
+}
