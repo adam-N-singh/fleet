@@ -1,1 +1,0 @@
-{"mcpServers": {"fleet": {"command": "${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd", "args": ["mcp"]}}}

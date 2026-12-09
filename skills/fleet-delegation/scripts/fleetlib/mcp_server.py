@@ -2,8 +2,9 @@
 standard library only. It lives exactly as long as the client that started it.
 
 Two kinds of client start one:
-  - Claude Code, through the plugin's .mcp.json: a supervisor, offered every
-    tool in the spec's table;
+  - Claude Code, through the plugin manifest's mcpServers
+    (launch/<OS>/fleet-mcp.cmd): a supervisor, offered every tool in the
+    spec's table;
   - a live worker's own session, through its pilot's driver (`python fleet.py
     mcp` with FLEET_ROLE=worker, FLEET_AGENT, FLEET_SUPERVISOR, FLEET_BUS):
     a worker, offered fleet_send, fleet_inbox, fleet_ask and fleet_who only.

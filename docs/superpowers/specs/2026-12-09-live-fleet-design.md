@@ -301,7 +301,7 @@ bash scripts and humans alike. Existing scripts stay; `fleet-dispatch.sh` and
 
 ### fleet MCP server
 
-Stdio, stdlib JSON-RPC, shipped as the plugin's `.mcp.json` and installable
+Stdio, stdlib JSON-RPC, shipped in the plugin's `plugin.json` `mcpServers` and installable
 into Codex (`~/.codex/config.toml` `[mcp_servers.fleet]`) by `install.sh` /
 `install.ps1`. Grok picks it up through its Claude-plugin compatibility.
 

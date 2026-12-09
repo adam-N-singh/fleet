@@ -10,7 +10,7 @@
   counts   print running worker counts (fleet-dispatch.sh's concurrency check)
   inspect  capability snapshot of a harness
   recommend  fit-check evidence per harness x model pair (the supervisor decides)
-  mcp      the fleet MCP server on stdio (started by an MCP client: .mcp.json, or a worker's driver)
+  mcp      the fleet MCP server on stdio (started by an MCP client: plugin.json mcpServers, or a worker's driver)
 """
 import argparse
 import json

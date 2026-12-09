@@ -22,5 +22,11 @@
     "qwen",
     "droid",
     "amp"
-  ]
+  ],
+  "mcpServers": {
+    "fleet": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/launch/${OS:-posix}/fleet-mcp.cmd",
+      "args": []
+    }
+  }
 }

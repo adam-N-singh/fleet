@@ -5,6 +5,8 @@ Grok gives MCP servers), plus what each test adds."""
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -24,7 +26,6 @@ from fleetlib.paths import find_bash
 from fleetlib.state import effective_status, pid_alive, read_state
 
 FLEET_PY = SCRIPTS / "fleet.py"
-FLEET_RUN = SCRIPTS / "fleet-run.cmd"
 STUBS = Path(__file__).resolve().parent / "stubs"
 PROTOCOL = "2025-06-18"
 WAIT = 30.0
@@ -543,19 +544,82 @@ def test_bad_input_never_crashes_the_server(fleet):
 
 
 # ---- launch --------------------------------------------------------------------------------
+# The plugin manifest's command is what Claude Code runs for the fleet server:
+# ${CLAUDE_PLUGIN_ROOT}/.../launch/${OS:-posix}/fleet-mcp.cmd. Windows sets
+# OS=Windows_NT (a batch file, run through cmd); macOS and Linux leave OS unset
+# (a #!/bin/sh script, exec'd directly with no shell).
 
-@pytest.mark.xfail(os.name != "nt", raises=OSError, strict=True,
-                   reason="POSIX: fleet-run.cmd has no shebang (R11) and a direct exec without a "
-                          "shell gets ENOEXEC (no sh fallback in execve/posix_spawn)")
-def test_launch_via_fleet_run_cmd(fleet):
-    """Spawned as an MCP client spawns .mcp.json's command: Windows through
-    cmd /c, POSIX by exec'ing the path directly, no shell."""
-    env = fleet.supervisor_env(FLEET_PYTHON=sys.executable)
-    if os.name == "nt":
-        argv = [env.get("COMSPEC") or "cmd.exe", "/d", "/c", str(FLEET_RUN), "mcp"]
-    else:
-        argv = [str(FLEET_RUN), "mcp"]
-    c = fleet.spawn(env, argv)
+PLUGIN_ROOT = SCRIPTS.parents[2]
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
+def expand(text: str, env: dict) -> str:
+    """${VAR} and ${VAR:-default} (default when VAR is unset or empty), the
+    expansion Claude Code documents for MCP server commands and args."""
+    def one(m):
+        value = env.get(m.group(1))
+        if value:
+            return value
+        if m.group(2) is None:
+            raise KeyError(m.group(1))
+        return m.group(2)
+    return _VAR.sub(one, text)
+
+
+def plugin_server() -> dict:
+    manifest = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    return manifest["mcpServers"]["fleet"]
+
+
+def plugin_command(root: Path = PLUGIN_ROOT, extra=()) -> list[str] | str:
+    """The plugin's fleet server command on this platform, expanded the way
+    Claude Code does, as a client would spawn it: POSIX exec's the path with
+    no shell; Windows runs it through cmd /d /s /c (as Node does for .cmd)."""
+    server = plugin_server()
+    env = {"CLAUDE_PLUGIN_ROOT": str(root), "OS": os.environ.get("OS", "")}
+    command = expand(server["command"], env)
+    args = [expand(a, env) for a in server["args"]] + list(extra)
+    if os.name != "nt":
+        return [command, *args]
+    comspec = os.environ.get("COMSPEC") or "cmd.exe"
+    return f'"{comspec}" /d /s /c ""{command}"' + "".join(f" {a}" for a in args) + '"'
+
+
+def test_plugin_manifest_declares_the_server():
+    assert plugin_server() == {
+        "command": "${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/launch/${OS:-posix}/fleet-mcp.cmd",
+        "args": []}
+    assert not (PLUGIN_ROOT / ".mcp.json").exists()   # it would also load as a project config here
+    argv = plugin_command()
+    launcher = Path(argv[0] if os.name != "nt" else argv.split('""', 1)[1].split('"', 1)[0])
+    want = "Windows_NT" if os.environ.get("OS") == "Windows_NT" else "posix"
+    assert launcher.parent.name == want and launcher.is_file()
+    if os.name != "nt":
+        assert os.access(launcher, os.X_OK)
+    win = SCRIPTS / "launch" / "Windows_NT" / "fleet-mcp.cmd"
+    posix = SCRIPTS / "launch" / "posix" / "fleet-mcp.cmd"
+    assert win.read_bytes().startswith(b"@echo off\n")       # nothing echoed before echo is off
+    assert posix.read_bytes().startswith(b"#!/bin/sh\n")
+    staged = subprocess.run(["git", "ls-files", "-s", "--", str(posix)], cwd=PLUGIN_ROOT,
+                            capture_output=True, text=True, check=True).stdout
+    assert staged.startswith("100755 "), staged             # executable as committed
+
+
+def _copy_plugin(dest: Path) -> Path:
+    shutil.copytree(SCRIPTS, dest / "skills" / "fleet-delegation" / "scripts",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(PLUGIN_ROOT / ".claude-plugin", dest / ".claude-plugin")
+    return dest
+
+
+@pytest.mark.parametrize("where", ["repo", "path with spaces"])
+def test_launch_via_fleet_run_cmd(fleet, where):
+    """The manifest's launcher, started the way an MCP client starts it,
+    reaches fleet-run.cmd and serves: on Windows through cmd with the
+    mixed-slash path ${CLAUDE_PLUGIN_ROOT} expands to, on POSIX by exec'ing
+    the script directly. stdout carries the protocol only."""
+    root = PLUGIN_ROOT if where == "repo" else _copy_plugin(fleet.tmp / "my plugins" / "fleet")
+    c = fleet.spawn(fleet.supervisor_env(FLEET_PYTHON=sys.executable), plugin_command(root))
     res = c.init()
     assert res["serverInfo"]["name"] == "fleet"
     assert set(c.tools()) == SUPERVISOR_TOOLS
@@ -563,8 +627,10 @@ def test_launch_via_fleet_run_cmd(fleet):
     assert not c.peer.log, c.peer.log
 
 
-def test_plugin_mcp_json():
-    cfg = json.loads((SCRIPTS.parents[2] / ".mcp.json").read_text(encoding="utf-8"))
-    assert cfg == {"mcpServers": {"fleet": {
-        "command": "${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd",
-        "args": ["mcp"]}}}
+def test_launcher_passes_the_exit_code_through(fleet):
+    r = subprocess.run(plugin_command(extra=["--bogus"]), cwd=fleet.repo,
+                       env=fleet.supervisor_env(FLEET_PYTHON=sys.executable),
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    assert r.returncode == 2, r
+    assert r.stdout == b""
+    assert b"unrecognized arguments: --bogus" in r.stderr
