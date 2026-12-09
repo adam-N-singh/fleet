@@ -3,12 +3,13 @@
 
 Usage: parse_events.py <output-file> <field> --format <fmt>
 
-Formats: codex | opencode | gemini | claude | antigravity | ndjson | grok | text
+Formats: codex | opencode | gemini | claude | antigravity | ndjson | grok | text | fleet
   claude    one Claude-shaped result object (claude -p, droid exec)
   ndjson    Claude-style NDJSON event stream (cursor-agent, qwen)
   grok      one JSON object, unpublished schema — generic recursive key search
   text      plain text response, no structure (copilot, amp; antigravity is
             its alias from before this generalization)
+  fleet     normalized events.jsonl written by a live worker's pilot
 
 Fields:
   session     worker session id (empty if the format has none)
@@ -295,6 +296,39 @@ def claude(obj, field):
     return None
 
 
+def fleet(events, field):
+    """Normalized events.jsonl from fleetlib.events.EventLog."""
+    def last(t):
+        for e in reversed(events):
+            if e.get("type") == t:
+                return e
+        return None
+
+    if field == "session":
+        e = last("session")
+        sid = ((e or {}).get("data") or {}).get("session_id")
+        return str(sid) if sid else None
+    if field == "final":
+        e = last("turn_completed")
+        return (e or {}).get("text") or None
+    if field == "usage":
+        d = ((last("usage") or {}).get("data")) or {}
+        if not d:
+            return None
+        return f"in={d.get('input_tokens', 0)} out={d.get('output_tokens', 0)}"
+    if field == "last_event":
+        if not events:
+            return None
+        e = events[-1]
+        return f"{e.get('type', 'unknown')}: {str(e.get('text') or '')[:120]}"
+    if field == "errors":
+        errs = [str(e.get("text") or "") for e in events if e.get("type") == "error"]
+        return "\n".join(errs) if errs else None
+    if field == "completed":
+        return "yes" if last("turn_completed") else "no"
+    return None
+
+
 def main():
     if len(sys.argv) < 5 or sys.argv[3] != "--format":
         print(__doc__, file=sys.stderr)
@@ -309,11 +343,11 @@ def main():
         result = claude(load_object(path), field)
     elif fmt == "grok":
         result = generic_object(load_object(path), field)
-    elif fmt in ("codex", "opencode", "ndjson"):
+    elif fmt in ("codex", "opencode", "ndjson", "fleet"):
         events = load_jsonl(path)
         if events is None:
             return 1
-        result = {"codex": codex, "opencode": opencode, "ndjson": ndjson_stream}[fmt](events, field)
+        result = {"codex": codex, "opencode": opencode, "ndjson": ndjson_stream, "fleet": fleet}[fmt](events, field)
     else:
         print(f"unknown format: {fmt}", file=sys.stderr)
         return 2

@@ -217,3 +217,30 @@ def test_unknown_format_exits_2(tmp_path):
 def test_missing_file_exits_nonzero():
     r = run_tool("parse_events.py", "no/such/file.log", "final", "--format", "codex")
     assert r.returncode == 1
+
+
+# ---------- fleet (normalized events.jsonl from a live pilot) ----------------
+
+def test_fleet_format_all_six_fields(tmp_path):
+    ev = jsonl(
+        {"ts": 1, "type": "session", "text": "", "data": {"session_id": "sess-9"}},
+        {"ts": 2, "type": "turn_started", "text": "", "data": {}},
+        {"ts": 3, "type": "error", "text": "boom one", "data": {}},
+        {"ts": 4, "type": "usage", "text": "", "data": {"input_tokens": 7, "output_tokens": 2}},
+        {"ts": 5, "type": "turn_completed", "text": "first", "data": {}},
+        {"ts": 6, "type": "error", "text": "boom two", "data": {}},
+        {"ts": 7, "type": "usage", "text": "", "data": {"input_tokens": 11, "output_tokens": 5}},
+        {"ts": 8, "type": "turn_completed", "text": "all done", "data": {}},
+        {"ts": 9, "type": "agent_message", "text": "x" * 200, "data": {}},
+    )
+    out = {f: parse(tmp_path, ev, f, "fleet").stdout.strip()
+           for f in ("session", "final", "usage", "last_event", "errors", "completed")}
+    assert out["session"] == "sess-9"
+    assert out["final"] == "all done"
+    assert out["usage"] == "in=11 out=5"
+    assert out["last_event"] == "agent_message: " + "x" * 120
+    assert out["errors"] == "boom one\nboom two"
+    assert out["completed"] == "yes"
+    empty = jsonl({"ts": 1, "type": "turn_started", "text": "", "data": {}})
+    assert parse(tmp_path, empty, "completed", "fleet").stdout.strip() == "no"
+    assert parse(tmp_path, empty, "final", "fleet").returncode == 1
