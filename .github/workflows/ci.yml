@@ -21,11 +21,15 @@ jobs:
             install.sh \
             skills/fleet-delegation/scripts/*.sh \
             skills/fleet-delegation/scripts/adapters/*.sh \
-            tests/test_dispatch.sh
+            skills/fleet-delegation/scripts/lib/*.sh \
+            tests/test_dispatch.sh \
+            tests/test_launcher.sh
       - name: Python unit tests
         run: pytest tests/ -q
       - name: Dispatch integration tests (stub CLIs)
         run: bash tests/test_dispatch.sh
+      - name: Launcher tests (Python resolution, fleet-run.cmd)
+        run: bash tests/test_launcher.sh
 
   test-windows:
     runs-on: windows-latest
@@ -41,3 +45,6 @@ jobs:
       - name: Dispatch integration tests (stub CLIs, Git Bash)
         shell: bash
         run: bash tests/test_dispatch.sh
+      - name: Launcher tests (Python resolution, fleet-run.cmd, cmd.exe)
+        shell: bash
+        run: bash tests/test_launcher.sh

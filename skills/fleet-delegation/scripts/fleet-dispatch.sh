@@ -24,11 +24,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Windows-friendly python resolution: Git Bash usually has `python`, not `python3`.
-PY="${FLEET_PYTHON:-}"
-if [[ -z "$PY" ]]; then
-  if command -v python3 >/dev/null 2>&1; then PY="python3"; else PY="python"; fi
-fi
+# Resolve a working Python (skips Windows Store stubs; may set PY to "py -3").
+# shellcheck source=lib/python.sh
+source "$SCRIPT_DIR/lib/python.sh"; fleet_resolve_python
 RUNS_DIR="${FLEET_RUNS_DIR:-.fleet-runs}"
 MAX_TOTAL="${FLEET_MAX_WORKERS_TOTAL:-4}"
 
