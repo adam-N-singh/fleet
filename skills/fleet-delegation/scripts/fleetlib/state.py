@@ -52,7 +52,18 @@ _FIELD_NAMES = {f.name for f in fields(WorkerState)}
 
 
 def read_state(task_dir: str | Path) -> WorkerState:
-    d = json.loads((Path(task_dir) / STATE_FILE).read_text(encoding="utf-8"))
+    """Rides out the Windows sharing violation a reader gets while the pilot
+    is replacing the file (the rename is atomic; the open just fails)."""
+    path = Path(task_dir) / STATE_FILE
+    for attempt in range(50):
+        try:
+            raw = path.read_text(encoding="utf-8")
+            break
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
+    d = json.loads(raw)
     return WorkerState(**{k: v for k, v in d.items() if k in _FIELD_NAMES})
 
 
@@ -143,6 +154,21 @@ def next_name(bus: Bus, provider: str) -> str:
     return f"{prefix}{top + 1}"
 
 
+def claim_name(bus: Bus, provider: str, info: dict) -> str:
+    """Register and return the next free <provider>-<n>. Two concurrent
+    starts never get the same name: the claim is exclusive, and a lost race
+    moves on to n+1."""
+    floor = 0
+    for _ in range(1000):
+        n = int(next_name(bus, provider).rsplit("-", 1)[1])
+        n = max(n, floor + 1)
+        name = f"{provider}-{n}"
+        if bus.claim(name, info):
+            return name
+        floor = n
+    raise RuntimeError(f"could not claim a {provider} worker name")
+
+
 def _oneshot_provider(d: Path) -> str:
     try:
         return str(json.loads((d / "meta.json").read_text(encoding="utf-8")).get("provider") or "")
@@ -153,8 +179,11 @@ def _oneshot_provider(d: Path) -> str:
 def _oneshot_running(d: Path) -> bool:
     if (d / "exit-code").exists():
         return False
+    # Under Git Bash, `pid` holds the MSYS pid of the worker's subshell, which
+    # means nothing to Windows; fleet-dispatch.sh also records its Windows pid.
+    pid_file = d / "winpid" if os.name == "nt" and (d / "winpid").is_file() else d / "pid"
     try:
-        pid = int((d / "pid").read_text(encoding="utf-8").strip())
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return False
     return pid_alive(pid)
@@ -162,7 +191,8 @@ def _oneshot_running(d: Path) -> bool:
 
 def running_counts(runs: Path) -> tuple[int, dict[str, int]]:
     """(total running, per-provider). Live tasks count when effective status is
-    RUNNING; one-shot tasks when their pid is alive and no exit-code exists."""
+    RUNNING or STARTING (a starting worker is about to run its brief); one-shot
+    tasks when their pid is alive and no exit-code exists."""
     runs = Path(runs)
     total = 0
     per: dict[str, int] = {}
@@ -182,7 +212,7 @@ def running_counts(runs: Path) -> tuple[int, dict[str, int]]:
                 st = read_state(d)
             except (OSError, ValueError, TypeError):
                 continue
-            if effective_status(st) == "RUNNING":
+            if effective_status(st) in ("RUNNING", "STARTING"):
                 add(st.provider)
         elif (d / "pid").is_file() and _oneshot_running(d):
             add(_oneshot_provider(d))

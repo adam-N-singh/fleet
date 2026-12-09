@@ -22,9 +22,11 @@ results recorded in tests/fixtures/codex_app/*.json, open threads
 
 FAKE_CODEX_SCRIPT=<json file> scripts the turns:
   {"turns": [<turn>, ...],        one per turn/start in order; the last repeats
-   "other_client_turn": true}     after the thread opens, replay
+   "other_client_turn": true,     after the thread opens, replay
                                   other_client_turn.jsonl (a turn another
                                   client started on this thread)
+   "other_client_after": N}       ... or replay it right after our Nth turn
+                                  completes (the user types into an idle worker)
   <turn> keys, all optional:
     "fixture": "turn_simple.jsonl"   which recording to replay
     "final": "text"                  replaces the final agentMessage text
@@ -231,6 +233,7 @@ class Server:
         self.script = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
         self.turn_specs = self.script.get("turns") or [{}]
         self.turns_started = 0
+        self.turns_completed = 0
         self.thread_id = None
         self.cur = None
         self.lock = threading.Lock()
@@ -408,6 +411,13 @@ class Server:
             time.sleep(STEP)
         with self.lock:
             turn.active = False
+            if completed:
+                self.turns_completed += 1
+                other = self.turns_completed == self.script.get("other_client_after")
+            else:
+                other = False
+        if other:
+            threading.Thread(target=self.replay_other_client, daemon=True).start()
         leftovers = aside + list(held.values())
         while not turn.requests.empty():
             leftovers.append(turn.requests.get_nowait())

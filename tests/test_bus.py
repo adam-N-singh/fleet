@@ -349,3 +349,31 @@ def test_ack_vs_hold_race_exactly_one_winner(bus):
     assert read == set(res["ack"]) and held == set(res["hold"])
     assert bus.release("codex-1") == len(held)
     assert {m.id for m in bus.fetch("codex-1")} == held
+
+
+def test_claim_is_exclusive_and_keeps_info(tmp_path):
+    b = Bus(tmp_path / "bus")
+    assert b.claim("codex-1", {"supervisor": "claude-707a"}) is True
+    assert b.claim("codex-1", {"supervisor": "someone-else"}) is False
+    assert b.agents()["codex-1"] == {"supervisor": "claude-707a"}
+    with pytest.raises(ValueError):
+        b.claim("../x", {})
+
+
+def test_claim_race_exactly_one_winner(tmp_path):
+    b = Bus(tmp_path / "bus")
+    wins = []
+    barrier = threading.Barrier(8)
+
+    def run(i):
+        barrier.wait()
+        if Bus(tmp_path / "bus").claim("grok-4", {"i": i}):
+            wins.append(i)
+
+    ts = [threading.Thread(target=run, args=(i,)) for i in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+    assert len(wins) == 1
+    assert b.agents()["grok-4"] == {"i": wins[0]}

@@ -105,3 +105,48 @@ def test_event_log_emit(tmp_path):
     assert lines[1]["text"] == "héllo" and lines[1]["data"] == {}
     with pytest.raises(ValueError):
         log.emit("bogus")
+
+
+def test_running_counts_counts_starting_like_running(tmp_path):
+    runs = tmp_path / "runs"
+    for name, status in (("s", "STARTING"), ("r", "RUNNING"), ("i", "IDLE")):
+        d = runs / name
+        d.mkdir(parents=True)
+        write_state(d, mk(name, status=status, pilot_pid=os.getpid()))
+    assert running_counts(runs) == (2, {"codex": 2})
+
+
+def test_oneshot_prefers_windows_pid_file(tmp_path):
+    """Git Bash's $! is an MSYS pid; fleet-dispatch.sh also records the
+    Windows pid (winpid), which is the one Python can check."""
+    runs = tmp_path / "runs"
+    d = runs / "o1"
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"provider": "codex"}))
+    (d / "pid").write_text(str(dead_pid()))
+    (d / "winpid").write_text(str(os.getpid()))
+    want = (1, {"codex": 1}) if os.name == "nt" else (0, {})
+    assert running_counts(runs) == want
+
+
+def test_claim_name_gives_concurrent_starts_distinct_names(tmp_path):
+    import threading
+    from fleetlib.state import claim_name
+    root = tmp_path / "bus"
+    names = []
+    lock = threading.Lock()
+    barrier = threading.Barrier(6)
+
+    def run():
+        barrier.wait()
+        n = claim_name(Bus(root), "codex", {"supervisor": "claude-1"})
+        with lock:
+            names.append(n)
+
+    ts = [threading.Thread(target=run) for _ in range(6)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+    assert sorted(names) == [f"codex-{i}" for i in range(1, 7)]
+    assert claim_name(Bus(root), "codex", {}) == "codex-7"

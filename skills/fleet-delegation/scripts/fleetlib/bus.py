@@ -204,6 +204,36 @@ class Bus:
         _write_atomic(self.root / "agents" / f"{name}.json",
                       json.dumps(info, ensure_ascii=False).encode("utf-8"))
 
+    def claim(self, name: str, info: dict) -> bool:
+        """Register `name` only if no agent has ever had it. Exactly one of
+        several racing callers gets True. The file is complete before it
+        appears: written to a temp file, then hard-linked into place (a link
+        fails when the name exists, unlike os.replace on Windows)."""
+        _check_name(name)
+        dest = self.root / "agents" / f"{name}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}.claim")
+        tmp.write_bytes(json.dumps(info, ensure_ascii=False).encode("utf-8"))
+        try:
+            try:
+                os.link(tmp, dest)
+                return True
+            except FileExistsError:
+                return False
+            except OSError:  # filesystem without hard links: exclusive create
+                try:
+                    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+                except FileExistsError:
+                    return False
+                with os.fdopen(fd, "wb") as f:
+                    f.write(tmp.read_bytes())
+                return True
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
     def agents(self) -> dict[str, dict]:
         out: dict[str, dict] = {}
         d = self.root / "agents"

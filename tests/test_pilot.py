@@ -1,0 +1,503 @@
+"""Live pilots end to end: `fleet.py start` launches a detached pilot that
+drives the fake Codex app-server (tests/stubs/fake_codex_app.py) or the fake
+Grok ACP agent (tests/stubs/fake_acp_agent.py), and talks to the supervisor
+over a temporary bus. Every test runs in its own git repo and bus; every pilot
+it starts is stopped (or killed) at teardown."""
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from conftest import SCRIPTS
+from driver_helpers import read_jsonl, wait_until
+from fleetlib.bus import Bus, Message
+from fleetlib.identity import Identity
+from fleetlib.pilot import format_injection, write_control
+from fleetlib.state import effective_status, pid_alive, read_state, running_counts
+
+STUBS = Path(__file__).resolve().parent / "stubs"
+FAKE_CODEX = STUBS / "fake_codex_app.py"
+FAKE_ACP = STUBS / "fake_acp_agent.py"
+FIX_THREAD = "01a25b84-ad8b-79c1-885e-85d4cab050c6"   # codex_app/thread_start.json
+SUP = "claude-ab12"
+SUPERVISOR = Identity(SUP, "supervisor", None)
+BRIEF = "Do the stub task."
+
+REGISTRY = {
+    "providers": {
+        "codex": {"enabled": True, "adapter": "codex", "access": "subscription", "live": True,
+                  "default_model": "gpt-6.1-sol", "default_effort": "low",
+                  "effort_by_task_type": {"review": "high"}, "max_workers": 2},
+        "grok": {"enabled": True, "adapter": "grok", "access": "subscription", "live": True,
+                 "max_workers": 2},
+    }
+}
+
+
+@pytest.fixture(scope="module")
+def shared_home(tmp_path_factory):
+    """One HOME per module, so each harness is inspected once (24 h cache)."""
+    return tmp_path_factory.mktemp("home")
+
+
+def _kill_tree(pid):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    else:
+        for kill in (lambda: os.killpg(pid, signal.SIGKILL), lambda: os.kill(pid, signal.SIGKILL)):
+            try:
+                kill()
+                return
+            except OSError:
+                continue
+
+
+class Live:
+    def __init__(self, tmp_path, home):
+        self.tmp = tmp_path
+        self.repo = tmp_path / "repo"
+        self.repo.mkdir()
+        git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        (self.repo / "README.md").write_text("hello\n", encoding="utf-8")
+        subprocess.run(git + ["add", "-A"], cwd=self.repo, check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], cwd=self.repo, check=True)
+        self.runs = self.repo / ".fleet-runs"
+        self.bus_root = tmp_path / "bus"
+        self.codex_log = tmp_path / "fake-codex.jsonl"
+        self.acp_log = tmp_path / "fake-acp.jsonl"
+        self.reg_path = tmp_path / "providers.json"
+        self.registry(REGISTRY)
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().startswith(("FLEET_", "CLAUDE", "FAKE_"))}
+        env.update({
+            "HOME": str(home), "USERPROFILE": str(home),
+            "FLEET_PROVIDERS": str(self.reg_path), "FLEET_BUS": str(self.bus_root),
+            "CLAUDE_CODE_SESSION_ID": "ab12cd34-0000",
+            "FLEET_CLI_CODEX": json.dumps([sys.executable, str(FAKE_CODEX)]),
+            "FLEET_CLI_GROK": json.dumps([sys.executable, str(FAKE_ACP)]),
+            "FAKE_CODEX_LOG": str(self.codex_log), "FAKE_ACP_LOG": str(self.acp_log),
+            "FLEET_PILOT_TICK": "0.1", "FLEET_COOLDOWN_SECONDS": "600",
+        })
+        self.env = env
+        self.task_dirs = []
+        self.bus = Bus(self.bus_root)
+
+    # -- setup -----------------------------------------------------------------
+    def registry(self, reg):
+        self.reg_path.write_text(json.dumps(reg), encoding="utf-8")
+
+    def script(self, obj, var="FAKE_CODEX_SCRIPT"):
+        p = self.tmp / f"script-{len(list(self.tmp.glob('script-*')))}.json"
+        p.write_text(json.dumps(obj), encoding="utf-8")
+        self.env[var] = str(p)
+        return str(p)
+
+    # -- driving ---------------------------------------------------------------
+    def start(self, *args, env=None, brief=BRIEF, provider="codex"):
+        e = dict(self.env)
+        e.update(env or {})
+        argv = [sys.executable, str(SCRIPTS / "fleet.py"), "start", "--provider", provider]
+        if brief is not None:
+            argv += ["--brief-text", brief]
+        r = subprocess.run(argv + list(args), cwd=self.repo, env=e, capture_output=True, text=True,
+                           encoding="utf-8", timeout=90)
+        m = re.search(r"^TASK_ID (\S+)$", r.stdout, re.M)
+        if m:
+            self.task_dirs.append(self.runs / m.group(1))
+        return r
+
+    def started(self, *args, **kw):
+        r = self.start(*args, **kw)
+        assert r.returncode == 0 and "DISPATCHED" in r.stdout, r.stdout + r.stderr
+        return self.task_dirs[-1], r
+
+    def state(self, td):
+        return read_state(td)
+
+    def status(self, td):
+        return effective_status(read_state(td))
+
+    def wait_status(self, td, want, timeout=20):
+        ok = wait_until(lambda: self.status(td) == want, timeout)
+        assert ok, f"status {self.status(td)}, wanted {want}; events: {self.event_types(td)}"
+
+    def events(self, td, type=None):
+        return [e for e in read_jsonl(td / "events.jsonl") if type is None or e["type"] == type]
+
+    def event_types(self, td):
+        return [e["type"] for e in self.events(td)]
+
+    def control(self, td, op, **args):
+        write_control(td, op, SUP, **args)
+
+    def post(self, to, body, sender=SUPERVISOR, kind="message"):
+        return self.bus.post(sender, to, body, kind)[0]
+
+    def sup_inbox(self, kind=None, sender=None):
+        return [m for m in self.bus.fetch(SUP)
+                if (kind is None or m.kind == kind) and (sender is None or m.sender == sender)]
+
+    def codex(self, method):
+        return [r for r in read_jsonl(self.codex_log) if r.get("method") == method]
+
+    def codex_inputs(self, method):
+        return ["".join(i.get("text", "") for i in r["params"].get("input") or [])
+                for r in self.codex(method)]
+
+    def pilot_gone(self, td, timeout=10):
+        return wait_until(lambda: not pid_alive(self.state(td).pilot_pid), timeout)
+
+    def teardown(self):
+        for td in self.task_dirs:
+            try:
+                st = read_state(td)
+            except (OSError, ValueError):
+                continue
+            if not pid_alive(st.pilot_pid):
+                continue
+            try:
+                write_control(td, "stop", SUP)
+            except OSError:
+                pass
+            if not wait_until(lambda: not pid_alive(st.pilot_pid), 5):
+                _kill_tree(st.pilot_pid)
+
+
+@pytest.fixture
+def live(tmp_path, shared_home):
+    lv = Live(tmp_path, shared_home)
+    try:
+        yield lv
+    finally:
+        lv.teardown()
+
+
+def field(out, key):
+    m = re.search(rf"^{key} (.*)$", out, re.M)
+    return m.group(1) if m else None
+
+
+# -- start ---------------------------------------------------------------------
+
+def test_start_prints_dispatched_block_with_sources(live):
+    live.script({"turns": [{}]})
+    td, r = live.started("--task-type", "review")
+    out = r.stdout
+    lines = out.strip().splitlines()
+    assert lines[0] == "DISPATCHED"
+    assert [ln.split(" ", 1)[0] for ln in lines] == [
+        "DISPATCHED", "TASK_ID", "PROVIDER", "NAME", "MODEL", "EFFORT", "SESSION", "MODE", "WATCH", "LOG", "CHECK"]
+    tid = field(out, "TASK_ID")
+    assert td.name == tid
+    assert field(out, "PROVIDER") == "codex"
+    assert field(out, "NAME") == "codex-1"
+    assert field(out, "MODEL") == "gpt-6.1-sol (source: registry:default_model)"
+    assert field(out, "EFFORT") == "high (source: registry:effort_by_task_type)"
+    assert field(out, "SESSION") == FIX_THREAD
+    assert field(out, "MODE") == "shared"
+    assert "Codex app" in field(out, "WATCH")
+    assert field(out, "LOG") == str(td / "events.jsonl")
+    assert field(out, "CHECK") == f"bash {SCRIPTS / 'fleet-status.sh'} {tid}"
+    assert r.stderr == ""
+
+    meta = json.loads((td / "meta.json").read_text(encoding="utf-8"))
+    assert meta["live"] is True and meta["format"] == "fleet" and meta["adapter"] == "codex"
+    assert meta["task_id"] == tid and meta["provider"] == "codex" and meta["model"] == "gpt-6.1-sol"
+    assert isinstance(meta["started"], int)
+    pre = (td / "pre-state").read_text(encoding="utf-8").splitlines()
+    assert pre[0].startswith("revision ") and pre[1] == "branch " + subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=live.repo, capture_output=True,
+        text=True).stdout.strip()
+    spec = json.loads((td / "spec.json").read_text(encoding="utf-8"))
+    assert spec["name"] == "codex-1" and spec["brief_text"] == BRIEF and spec["supervisor"] == SUP
+    assert spec["effort"] == "high" and spec["model"] == "gpt-6.1-sol"
+    st = live.state(td)
+    assert st.name == "codex-1" and st.supervisor == SUP and st.pilot_pid
+    assert st.model_source == "registry:default_model" and st.effort_source == "registry:effort_by_task_type"
+    assert live.bus.agents()["codex-1"]["supervisor"] == SUP
+    # The brief is the first turn, with the resolved model and effort.
+    assert wait_until(lambda: live.codex("turn/start"))
+    first = live.codex("turn/start")[0]["params"]
+    assert first["model"] == "gpt-6.1-sol" and first["effort"] == "high"
+    assert live.codex_inputs("turn/start")[0] == BRIEF
+
+    # A second worker gets the next name; user choices win and say so.
+    td2, r2 = live.started("--model", "gpt-6-luna", "--effort", "max")
+    assert field(r2.stdout, "NAME") == "codex-2"
+    assert field(r2.stdout, "MODEL") == "gpt-6-luna (source: user)"
+    assert field(r2.stdout, "EFFORT") == "max (source: user)"
+
+
+def test_invalid_effort_refused_before_launch(live):
+    r = live.start("--effort", "bogus")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "ERROR: effort 'bogus' is not supported" in r.stderr
+    assert "DISPATCHED" not in r.stdout
+    assert not live.runs.exists() or not [d for d in live.runs.iterdir() if d.is_dir()]
+    assert live.bus.agents() == {}
+
+
+def test_invalid_model_refused_with_valid_list(live):
+    r = live.start("--model", "gpt-nope")
+    assert r.returncode == 2
+    assert "ERROR: model 'gpt-nope' is not offered by codex. Valid:" in r.stderr
+    assert "gpt-6.1-terra" in r.stderr
+
+
+def test_worker_identity_cannot_start(live):
+    r = live.start(env={"FLEET_ROLE": "worker", "FLEET_AGENT": "grok-3", "FLEET_SUPERVISOR": SUP})
+    assert r.returncode == 2
+    assert "ERROR: workers can't start workers" in r.stderr
+    assert not live.runs.exists() or not [d for d in live.runs.iterdir() if d.is_dir()]
+    assert live.bus.agents() == {}
+
+
+# -- turns and messages --------------------------------------------------------
+
+def test_turn_completion_messages_supervisor_and_goes_idle(live):
+    final = "F" * 350 + "TAIL"
+    live.script({"turns": [{"final": final}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    st = live.state(td)
+    assert st.turn_id is None and st.last_activity > 0
+    msgs = live.sup_inbox(kind="status", sender="codex-1")
+    assert len(msgs) == 1
+    assert "F" * 300 in msgs[0].body and "TAIL" not in msgs[0].body and "F" * 301 not in msgs[0].body
+    assert msgs[0].task == td.name
+    types = live.event_types(td)
+    assert types.index("session") < types.index("turn_started") < types.index("turn_completed")
+
+
+def test_supervisor_message_steers_running_turn_once(live):
+    live.script({"turns": [{"fixture": "turn_steer.jsonl"}]})
+    td, _ = live.started()
+    live.wait_status(td, "RUNNING")
+    m = live.post("codex-1", "Stop and say STEERED")
+    live.wait_status(td, "IDLE")
+    want = format_injection(m)
+    assert live.codex_inputs("turn/steer") == [want]
+    assert live.codex_inputs("turn/start") == [BRIEF]
+    assert live.bus.fetch("codex-1") == []          # acked
+    delivered = [e for e in live.events(td, "delivered") if e["data"].get("id") == m.id]
+    assert len(delivered) == 1 and delivered[0]["data"]["how"] == "steer"
+    status = live.sup_inbox(kind="status", sender="codex-1")
+    assert len(status) == 1 and "STEERED: [fleet] from claude-ab12" in status[0].body
+
+
+def test_message_racing_turn_end_delivered_exactly_once(live):
+    # The first turn ends server-side before the pilot learns of it: the steer
+    # is rejected as stale, and the message becomes the next turn's input.
+    live.script({"turns": [{"stale_steer": True}, {}]})
+    td, _ = live.started()
+    assert wait_until(lambda: live.events(td, "agent_message"))
+    m = live.post("codex-1", "late news")
+    want = format_injection(m)
+    assert wait_until(lambda: len(live.codex("turn/start")) == 2)
+    live.wait_status(td, "IDLE")
+    assert want in live.codex_inputs("turn/steer")       # the race happened
+    assert live.codex_inputs("turn/start") == [BRIEF, want]
+    delivered = [e for e in live.events(td, "delivered") if e["data"].get("id") == m.id]
+    assert len(delivered) == 1 and delivered[0]["data"]["how"] == "start_turn"
+    assert live.bus.fetch("codex-1") == []
+
+
+def test_peer_message_to_idle_is_held_then_release_delivers(live):
+    live.script({"turns": [{}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    live.bus.register("grok-9", {"supervisor": SUP})
+    m = live.post("codex-1", "peer news", sender=Identity("grok-9", "worker", SUP))
+    assert wait_until(lambda: live.state(td).held_count == 1)
+    assert [h.id for h in live.bus.held("codex-1")] == [m.id]
+    time.sleep(0.5)
+    assert len(live.codex("turn/start")) == 1              # the wake rule: a peer never wakes it
+    live.control(td, "release")
+    assert wait_until(lambda: len(live.codex("turn/start")) == 2)
+    assert live.codex_inputs("turn/start")[1] == format_injection(m)
+    live.wait_status(td, "IDLE")
+    assert live.state(td).held_count == 0
+    assert live.bus.held("codex-1") == []
+
+
+def test_user_turn_holds_supervisor_messages_until_quiet(live):
+    live.env["FLEET_USER_QUIET"] = "1"
+    live.script({"turns": [{}], "other_client_after": 1})
+    td, _ = live.started()
+    assert wait_until(lambda: live.sup_inbox(kind="user", sender="you"))
+    user_msg = live.sup_inbox(kind="user", sender="you")[0]
+    assert "codex-1" in user_msg.body and user_msg.task == td.name
+    m = live.post("codex-1", "after the user")
+    assert wait_until(lambda: [e for e in live.events(td, "held") if e["data"].get("id") == m.id], 5)
+    notices = [s for s in live.sup_inbox(kind="system") if "held" in s.body and "codex-1" in s.body]
+    assert len(notices) == 1
+    assert wait_until(lambda: len(live.codex("turn/start")) == 2, 10)
+    assert live.codex_inputs("turn/start")[1] == format_injection(m)
+    held_at = next(e["ts"] for e in live.events(td, "held") if e["data"].get("id") == m.id)
+    done_at = next(e["ts"] for e in live.events(td, "delivered") if e["data"].get("id") == m.id)
+    assert done_at > held_at
+    live.wait_status(td, "IDLE")
+
+
+def test_pause_holds_supervisor_until_resume_then_handoff(live):
+    live.script({"turns": [{}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    live.control(td, "pause")
+    assert wait_until(lambda: live.state(td).paused)
+    m = live.post("codex-1", "while paused")
+    assert wait_until(lambda: live.state(td).held_count == 1)
+    time.sleep(0.4)
+    assert len(live.codex("turn/start")) == 1
+    live.control(td, "resume")
+    assert wait_until(lambda: len(live.codex("turn/start")) == 2)
+    assert live.codex_inputs("turn/start")[1] == format_injection(m)
+    live.wait_status(td, "IDLE")
+    live.control(td, "handoff")
+    live.wait_status(td, "HANDED_OFF")
+    assert live.pilot_gone(td)
+    assert live.state(td).pilot_exit_reason == "handed_off"
+
+
+# -- failures ------------------------------------------------------------------
+
+def test_worker_crash_marks_incomplete_and_notifies(live):
+    live.script({"turns": [{"die": True}]})
+    td, _ = live.started()
+    assert wait_until(lambda: live.events(td, "turn_started"))
+    live.wait_status(td, "INCOMPLETE", timeout=2.5)
+    assert live.pilot_gone(td, 5)
+    st = live.state(td)
+    assert st.status == "INCOMPLETE" and st.pilot_exit_reason
+    notes = [s for s in live.sup_inbox(kind="system") if "codex-1" in s.body]
+    assert notes and notes[-1].task == td.name
+
+
+def test_rate_error_writes_cooldown_and_status(live):
+    live.script({"turns": [{"fixture": "turn_model_not_found.jsonl", "error_info": "usageLimitExceeded",
+                            "error_message": "You've hit your usage limit."}]})
+    td, _ = live.started()
+    live.wait_status(td, "RATE_LIMITED")
+    until = int((live.runs / "cooldown-codex").read_text(encoding="utf-8").strip())
+    assert abs(until - (time.time() + 600)) < 60
+    assert live.pilot_gone(td)
+    st = live.state(td)
+    assert "usage limit" in (st.error or "")
+    notes = [s for s in live.sup_inbox(kind="system") if "codex-1" in s.body]
+    assert notes and "usage limit" in notes[-1].body
+    # The cooldown blocks the next start like the one-shot path does.
+    r = live.start()
+    assert r.returncode == 4
+    assert r.stdout.startswith("PROVIDER_UNAVAILABLE codex: rate_limited (cooldown active")
+
+
+def test_idle_timeout_closes_pilot_status_idle(live):
+    live.env["FLEET_IDLE_TIMEOUT"] = "2"
+    live.script({"turns": [{}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    assert live.pilot_gone(td, 10)
+    st = live.state(td)
+    assert st.pilot_exit_reason == "idle_timeout"
+    assert effective_status(st) == "IDLE"
+
+
+def test_idle_workers_dont_count_toward_cap(live):
+    reg = json.loads(json.dumps(REGISTRY))
+    reg["providers"]["codex"]["max_workers"] = 1
+    live.registry(reg)
+    live.script({"turns": [{}]})
+    td1, _ = live.started()
+    live.wait_status(td1, "IDLE")
+    assert running_counts(live.runs) == (0, {})
+    hold = live.script({"turns": [{"fixture": "turn_interrupt.jsonl"}]})
+    td2, r2 = live.started(env={"FAKE_CODEX_SCRIPT": hold})
+    assert field(r2.stdout, "NAME") == "codex-2"
+    live.wait_status(td2, "RUNNING")
+    assert running_counts(live.runs) == (1, {"codex": 1})
+    r3 = live.start()
+    assert r3.returncode == 5
+    assert r3.stdout.startswith("BUSY codex: 1 workers running (provider max 1)")
+    live.control(td2, "interrupt")
+    live.wait_status(td2, "IDLE")
+    assert running_counts(live.runs) == (0, {})
+
+
+def test_full_lifecycle(live):
+    live.script({"turns": [{"fixture": "turn_steer.jsonl"}, {}]})
+    td, _ = live.started()
+    live.wait_status(td, "RUNNING")
+    steer = live.post("codex-1", "steer it")
+    live.wait_status(td, "IDLE")
+    live.control(td, "set", effort="xhigh")
+    assert wait_until(lambda: not list((td / "control").glob("*.json")))
+    wake = live.post("codex-1", "wake up")
+    assert wait_until(lambda: len(live.codex("turn/start")) == 2)
+    live.wait_status(td, "IDLE")
+    assert live.codex("turn/start")[1]["params"]["effort"] == "xhigh"
+    assert live.state(td).effort == "xhigh"
+    live.control(td, "stop")
+    live.wait_status(td, "DONE")
+    assert live.pilot_gone(td)
+    assert live.state(td).pilot_exit_reason == "stopped"
+    inputs = [(r["method"], "".join(i.get("text", "") for i in r["params"]["input"]))
+              for r in read_jsonl(live.codex_log) if r.get("method") in ("turn/start", "turn/steer")]
+    assert inputs == [("turn/start", BRIEF), ("turn/steer", format_injection(steer)),
+                      ("turn/start", format_injection(wake))]
+    statuses = live.sup_inbox(kind="status", sender="codex-1")
+    assert len(statuses) == 2
+    assert live.bus.fetch("codex-1") == []
+
+
+def test_resume_reattaches(live):
+    live.script({"turns": [{}]})
+    td, r = live.started("--resume", "th_x")
+    assert field(r.stdout, "SESSION") == "th_x"
+    assert live.state(td).session_id == "th_x"
+    resumes = live.codex("thread/resume")
+    assert resumes and resumes[0]["params"]["threadId"] == "th_x"
+    assert not live.codex("thread/start")
+    assert wait_until(lambda: live.codex_inputs("turn/start") == [BRIEF])
+    live.wait_status(td, "IDLE")
+
+
+def test_grok_lifecycle(live):
+    live.script({"prompts": [{"final": "grok did it"}]}, var="FAKE_ACP_SCRIPT")
+    td, r = live.started(provider="grok")
+    assert field(r.stdout, "NAME") == "grok-1"
+    assert field(r.stdout, "MODE") == "shared"
+    live.wait_status(td, "IDLE")
+    msgs = live.sup_inbox(kind="status", sender="grok-1")
+    assert msgs and "grok did it" in msgs[0].body
+    live.control(td, "stop")
+    live.wait_status(td, "DONE")
+    assert live.pilot_gone(td)
+
+
+# -- status --------------------------------------------------------------------
+
+def test_status_reports_live_task(live):
+    live.script({"turns": [{"final": "all done here"}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), "status", "--task-dir", str(td)],
+                       cwd=live.repo, env=live.env, capture_output=True, text=True, encoding="utf-8")
+    out = r.stdout
+    assert r.returncode == 0, r.stderr
+    assert field(out, "TASK") == td.name
+    assert field(out, "NAME") == "codex-1"
+    assert field(out, "PROVIDER") == "codex MODEL gpt-6.1-sol"
+    assert field(out, "SESSION") == FIX_THREAD
+    assert field(out, "MODE") == "shared"
+    assert field(out, "STATUS") == "IDLE"
+    assert field(out, "HELD") == "0"
+    assert "FINAL_MESSAGE:\nall done here" in out
+    assert "ledger.py append --provider codex --model 'gpt-6.1-sol' --effort 'low'" in out
+    assert re.search(r"^QUOTA \{", out, re.M)

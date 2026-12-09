@@ -191,6 +191,98 @@ expect_contains "$OUT" "STATUS DONE" "cooldown is per-provider: copilot unaffect
 OUT="$(status --all)"
 expect_contains "$OUT" "COOLDOWN_ACTIVE codex" "--all reports active cooldowns"
 
+# ---------- live workers (codex app-server fake) ----------------------------
+# lcodex is a live codex provider; the same name in ONESHOT_REG is a one-shot
+# provider, so a one-shot dispatch can be checked against a live worker's
+# RUNNING/IDLE state under one per-provider cap.
+
+LIVE_REG="$WORK/providers-live.json"
+cat > "$LIVE_REG" <<'EOF'
+{"providers": {"lcodex": {"enabled": true, "adapter": "codex", "access": "subscription",
+                          "default_model": "", "max_workers": 1, "live": true}}}
+EOF
+ONESHOT_REG="$WORK/providers-oneshot.json"
+cat > "$ONESHOT_REG" <<'EOF'
+{"providers": {"lcodex": {"enabled": true, "adapter": "codex", "access": "subscription",
+                          "default_model": "", "max_workers": 1}}}
+EOF
+FLEET_CLI_CODEX="$("$FLEET_PYTHON" -c 'import json,sys; print(json.dumps([sys.executable, sys.argv[1]]))' "$STUBS/fake_codex_app.py")"
+export FLEET_CLI_CODEX
+export FLEET_BUS="$WORK/bus"
+export FAKE_CODEX_SCRIPT="$WORK/fake-codex-script.json"
+echo '{"turns": [{"fixture": "turn_interrupt.jsonl"}]}' > "$FAKE_CODEX_SCRIPT"
+
+live_ctl() {  # TASK_DIR OP : write a control file the pilot consumes
+  "$FLEET_PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from fleetlib.pilot import write_control; write_control(sys.argv[2], sys.argv[3], "you")' \
+    "$SCRIPTS" "$1" "$2"
+}
+live_pid() {  # TASK_DIR
+  "$FLEET_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["pilot_pid"])' "$1/state.json" 2>/dev/null
+}
+live_kill() {  # TASK_DIR : stop the pilot, or kill it if it won't go
+  local pid i
+  pid="$(live_pid "$1")"; [ -n "$pid" ] || return 0
+  live_ctl "$1" stop 2>/dev/null
+  for i in $(seq 1 20); do
+    "$FLEET_PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from fleetlib.state import pid_alive; sys.exit(0 if pid_alive(int(sys.argv[2])) else 1)' \
+      "$SCRIPTS" "$pid" || return 0
+    sleep 0.5
+  done
+  "$FLEET_PYTHON" -c 'import os,signal,sys; os.kill(int(sys.argv[1]), signal.SIGTERM)' "$pid" 2>/dev/null || true
+}
+wait_live_status() {  # TASK_ID STATUS [SECONDS]
+  local i
+  for i in $(seq 1 $(( ${3:-20} * 2 ))); do
+    status "$1" | grep -qx "STATUS $2" && return 0
+    sleep 0.5
+  done
+  return 1
+}
+LIVE_TDS=()
+cleanup() {
+  local td
+  for td in ${LIVE_TDS[@]+"${LIVE_TDS[@]}"}; do live_kill "$td"; done
+  rm -rf "$WORK" 2>/dev/null || true
+}
+
+OUT="$(FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF" --task-type review)"; RC=$?
+LTID="$(task_id_of "$OUT")"
+[ -n "$LTID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$LTID")
+expect_rc "$RC" 0 "live codex dispatch exits 0"
+expect_contains "$OUT" "DISPATCHED" "live codex dispatch via fleet-dispatch.sh launches"
+expect_contains "$OUT" "NAME lcodex-1" "live dispatch prints NAME"
+expect_contains "$OUT" "MODE shared" "live dispatch prints MODE"
+expect_contains "$OUT" "EFFORT (cli default) (source: cli default)" "live dispatch prints EFFORT and its source"
+[ -f "$REPO/.fleet-runs/$LTID/state.json" ] && pass "live task dir has state.json" || fail "live task dir has state.json"
+[ -f "$REPO/.fleet-runs/$LTID/pre-state" ] && pass "live task dir has pre-state" || fail "live task dir has pre-state"
+
+wait_live_status "$LTID" RUNNING || fail "live worker never RUNNING"
+OUT="$(status "$LTID")"
+expect_contains "$OUT" "STATUS RUNNING" "live worker RUNNING via fleet-status.sh"
+expect_contains "$OUT" "NAME lcodex-1" "fleet-status.sh reports the live worker's NAME"
+
+OUT="$(FLEET_PROVIDERS="$ONESHOT_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 5 "one-shot dispatch is BUSY while a live worker is RUNNING (max_workers 1)"
+expect_contains "$OUT" "BUSY lcodex: 1 workers running" "BUSY counts the live worker"
+
+live_ctl "$REPO/.fleet-runs/$LTID" interrupt
+wait_live_status "$LTID" IDLE || fail "live worker never IDLE after interrupt"
+OUT="$(status "$LTID")"
+expect_contains "$OUT" "STATUS IDLE" "interrupted live worker is IDLE"
+
+OUT="$(FLEET_PROVIDERS="$ONESHOT_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 0 "one-shot dispatch is not BUSY when the live worker is IDLE"
+expect_contains "$OUT" "DISPATCHED" "one-shot dispatch launches beside an IDLE live worker"
+OTID="$(task_id_of "$OUT")"
+[ -n "$OTID" ] && { wait_exit_code "$OTID" || fail "one-shot beside the live worker never finished"; }
+
+OUT="$(status --all)"
+expect_contains "$OUT" "TASK $LTID" "--all lists live tasks"
+
+live_kill "$REPO/.fleet-runs/$LTID"
+wait_live_status "$LTID" DONE 10 && pass "stop control ends the live worker as DONE" \
+  || fail "stop control ends the live worker as DONE" "$(status "$LTID")"
+
 # ---------- summary ----------------------------------------------------------
 
 echo ""
