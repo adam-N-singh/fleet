@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "fleet-delegation" / "scripts"
+sys.path.insert(0, str(SCRIPTS))  # lets tests `import fleetlib`
 
 
 def run_tool(script, *args, env=None, cwd=None):
