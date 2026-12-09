@@ -318,6 +318,7 @@ def start_live(ident: Identity, *, provider: str, brief_text: str, model: str | 
         except NotInRepo:
             broot = default_bus_root(workdir)
     bus = Bus(broot)
+    bus.touch_supervisor(ident.name)   # the supervisor's liveness record, for orphan checks
     now = time.time()
     info = {"role": "worker", "provider": provider, "adapter": adapter, "supervisor": ident.name,
             "cwd": str(workdir), "registered": now}

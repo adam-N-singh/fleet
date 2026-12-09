@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from .identity import Identity
 
@@ -246,6 +246,40 @@ class Bus:
             except (OSError, ValueError):
                 continue
         return out
+
+    def touch_supervisor(self, name: str, pid: int | None = None) -> None:
+        """Record that supervisor `name` is active now (agents/<name>.json with
+        role "supervisor" and last_seen). An existing pid is kept unless a new
+        one is given; a worker's record is never overwritten."""
+        info = self.agents().get(name) or {}
+        if info.get("role") == "worker":
+            return
+        info.update(role="supervisor", last_seen=time.time())
+        if pid:
+            info["pid"] = pid
+        self.register(name, info)
+
+    def move_pending(self, old: str, new: str, match: Callable[[Message], bool]) -> int:
+        """Re-point unread messages in `old`'s inbox that satisfy `match` to
+        `new`'s inbox (same id, "to" rewritten). Returns how many moved."""
+        n = 0
+        with self._lock():
+            for p in sorted(self._inbox(old).glob("from-*/*.json")):
+                try:
+                    msg = Message.from_json(p.read_bytes())
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+                if msg.sender != p.parent.name[len("from-"):] or not match(msg):
+                    continue
+                msg.to = new
+                _write_atomic(self._inbox(new) / f"from-{_check_name(msg.sender)}" / p.name,
+                              msg.to_json().encode("utf-8"))
+                try:
+                    p.unlink()
+                except FileNotFoundError:
+                    pass
+                n += 1
+        return n
 
     # ---- sending --------------------------------------------------------
     def _recipients(self, sender: Identity, to: str, for_user: bool) -> tuple[list[str], bool]:

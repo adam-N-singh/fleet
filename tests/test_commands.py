@@ -1,0 +1,444 @@
+"""fleetlib.commands: the messaging and control layer behind the CLI and the
+MCP server. Task dirs and state.json are built directly; no pilot runs."""
+import io
+import json
+import os
+import threading
+import time
+from dataclasses import asdict
+
+import pytest
+
+from fleetlib import commands
+from fleetlib.bus import Bus
+from fleetlib.identity import Identity
+from fleetlib.state import WorkerState, read_state, write_state
+
+SUP = Identity("claude-aaaa", "supervisor", None)
+SUP_B = Identity("claude-bbbb", "supervisor", None)
+DEAD_PID = 2 ** 22 + 12345
+
+
+def worker_ident(name="codex-1", sup="claude-aaaa"):
+    return Identity(name, "worker", sup)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEET_BUS", str(tmp_path / "bus"))
+    monkeypatch.setenv("FLEET_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.delenv("FLEET_ORPHAN_SECONDS", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "runs").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
+def bus(env):
+    return Bus(env / "bus")
+
+
+def make_worker(env, bus, name="codex-1", *, status="RUNNING", pid=None, sup="claude-aaaa",
+                started=None, adapter="codex"):
+    task_id = f"20260101-000000-{name}"
+    td = env / "runs" / task_id
+    td.mkdir(parents=True)
+    now = time.time()
+    st = WorkerState(name=name, task_id=task_id, provider=adapter, adapter=adapter, model="m1",
+                     effort="low", model_source="user", effort_source="user", supervisor=sup,
+                     status=status, pilot_pid=os.getpid() if pid is None else pid,
+                     started=started if started is not None else now, updated=now)
+    if status in ("DONE", "HANDED_OFF", "FAILED"):
+        st.pilot_exit_reason = "x"
+    write_state(td, st)
+    bus.register(name, {"role": "worker", "provider": adapter, "adapter": adapter, "supervisor": sup,
+                        "cwd": str(env), "task_id": task_id, "registered": now})
+    return td
+
+
+def controls(td):
+    d = td / "control"
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))] if d.is_dir() else []
+
+
+# ---- permissions --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("op,args", [
+    ("set_model", ("codex-1", "m2")), ("interrupt", ("codex-1",)), ("stop", ("codex-1",)),
+    ("handoff", ("codex-1",)), ("release", ("codex-1",)), ("pause", ("codex-1",)),
+    ("resume", ("codex-1",)), ("adopt", ("codex-1",)), ("status", ("grok-1",))])
+def test_worker_cannot_stop_or_steer(env, bus, op, args):
+    make_worker(env, bus)
+    with pytest.raises(PermissionError, match="workers can't"):
+        getattr(commands, op)(worker_ident(), *args)
+
+
+def test_worker_may_read_own_status_and_messaging(env, bus):
+    make_worker(env, bus)
+    assert "STATUS RUNNING" in commands.status(worker_ident(), "codex-1")["text"]
+    assert commands.who(worker_ident())["agents"]
+    assert commands.send(worker_ident(), "supervisor", "hi")["sent"]
+
+
+# ---- send / inbox / ask -------------------------------------------------------------------
+
+def test_send_for_user_flag_routes_to_supervisor(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    res = commands.send(worker_ident(), "you", "need a decision", for_user=True)
+    assert len(res["sent"]) == 1
+    got = bus.fetch("claude-aaaa")
+    assert [(m.sender, m.for_user, m.body) for m in got] == [("codex-1", True, "need a decision")]
+
+
+def test_send_refused_returns_reason(env, bus):
+    res = commands.send(SUP, "nobody-here", "x")
+    assert "unknown recipient" in res["refused"]
+
+
+def test_send_to_done_worker_warns(env, bus):
+    make_worker(env, bus, status="DONE", pid=DEAD_PID)
+    res = commands.send(SUP, "codex-1", "one more thing")
+    assert res["sent"]
+    assert res["warning"] == ("codex-1 is DONE (pilot not running); it will be delivered "
+                              "only if the worker is resumed")
+    assert len(bus.fetch("codex-1")) == 1
+
+
+def test_send_to_live_worker_has_no_warning(env, bus):
+    make_worker(env, bus)
+    assert "warning" not in commands.send(SUP, "codex-1", "hi")
+
+
+def test_inbox_acks_returned_messages(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    bus.post(worker_ident(), "supervisor", "first")
+    bus.post(worker_ident(), "supervisor", "second")
+    res = commands.inbox(SUP)
+    assert [m["body"] for m in res["messages"]] == ["first", "second"]
+    assert res["messages"][0]["from"] == "codex-1"
+    assert commands.inbox(SUP)["messages"] == []
+    assert bus.fetch("claude-aaaa") == []
+    again = commands.inbox(SUP, unread_only=False)
+    assert [m["body"] for m in again["messages"]] == ["first", "second"]
+
+
+def test_inbox_surfaces_only_ids_it_acked(env, bus, monkeypatch):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    a = bus.post(worker_ident(), "supervisor", "a")[0]
+    bus.post(worker_ident(), "supervisor", "b")
+    real = Bus.ack
+
+    def racing(self, name, ids):   # another consumer claims `a` first
+        real(self, name, [a.id])
+        return real(self, name, ids)
+
+    monkeypatch.setattr(Bus, "ack", racing)
+    assert [m["body"] for m in commands.inbox(SUP)["messages"]] == ["b"]
+
+
+def test_ask_returns_answer_within_wait(env, bus):
+    make_worker(env, bus)
+
+    def answer():
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            qs = bus.fetch("codex-1")
+            if qs:
+                bus.post(worker_ident(), "supervisor", "42", kind="answer", in_reply_to=qs[0].id)
+                return
+            time.sleep(0.02)
+
+    t = threading.Thread(target=answer)
+    t.start()
+    res = commands.ask(SUP, "codex-1", "meaning?", wait_seconds=5)
+    t.join()
+    assert res["answer"] == "42" and res["from"] == "codex-1"
+    assert bus.fetch("claude-aaaa") == []   # the answer was acked
+
+
+def test_ask_times_out_with_pending_note(env, bus):
+    make_worker(env, bus)
+    t0 = time.monotonic()
+    res = commands.ask(SUP, "codex-1", "anyone?", wait_seconds=0.3)
+    assert time.monotonic() - t0 < 3
+    assert res["pending"] == bus.fetch("codex-1")[0].id
+    assert res["note"] == "the answer will arrive as a pushed message"
+
+
+def test_ask_wait_is_clamped_to_50():
+    assert commands.clamp_wait(9999) == 50 and commands.clamp_wait(-3) == 0 and commands.clamp_wait(7) == 7
+
+
+# ---- who / orphans / adopt ----------------------------------------------------------------
+
+def test_who_lists_agents(env, bus):
+    make_worker(env, bus)
+    make_worker(env, bus, "grok-1", status="DONE", pid=DEAD_PID, adapter="grok")
+    rows = {a["name"]: a for a in commands.who(SUP)["agents"]}
+    assert rows["codex-1"]["status"] == "RUNNING" and rows["codex-1"]["harness"] == "codex"
+    assert rows["codex-1"]["model"] == "m1" and rows["codex-1"]["effort"] == "low"
+    assert rows["codex-1"]["supervisor"] == "claude-aaaa" and rows["codex-1"]["orphaned"] is False
+    assert rows["grok-1"]["status"] == "DONE"
+    assert rows["claude-aaaa"]["role"] == "supervisor"   # the caller was recorded
+
+
+def test_orphan_flagged_and_adopt_delivers_queued(env, bus, monkeypatch):
+    make_worker(env, bus)
+    commands.send(SUP, "codex-1", "start")           # A is recorded as a supervisor
+    bus.post(worker_ident(), "supervisor", "result ready")   # queued for A
+    bus.post(Identity("fleet", "worker", "claude-aaaa"), "claude-aaaa", "codex-1: held a message",
+             kind="system")
+    # A is still fresh: not an orphan, and adopting warns about it
+    assert {a["name"]: a for a in commands.who(SUP_B)["agents"]}["codex-1"]["orphaned"] is False
+    monkeypatch.setenv("FLEET_ORPHAN_SECONDS", "0")   # A is now "gone"
+    time.sleep(0.02)
+    rows = {a["name"]: a for a in commands.who(SUP_B)["agents"]}
+    assert rows["codex-1"]["orphaned"] is True
+    res = commands.adopt(SUP_B, "codex-1")
+    assert res["adopted"] == "codex-1" and res["from"] == "claude-aaaa" and res["moved"] == 2
+    assert "warning" not in res
+    assert sorted(m.body for m in bus.fetch("claude-bbbb")) == ["codex-1: held a message", "result ready"]
+    assert bus.fetch("claude-aaaa") == []
+    assert bus.agents()["codex-1"]["supervisor"] == "claude-bbbb"
+    td = next((env / "runs").iterdir())
+    assert read_state(td).supervisor == "claude-bbbb"
+
+
+def test_adopt_from_live_supervisor_warns(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    res = commands.adopt(SUP_B, "codex-1")
+    assert "claude-aaaa" in res["warning"]
+    assert read_state(next((env / "runs").iterdir())).supervisor == "claude-bbbb"
+
+
+def test_supervisor_with_alive_pid_is_not_orphaned(env, bus, monkeypatch):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa", pid=os.getpid())
+    monkeypatch.setenv("FLEET_ORPHAN_SECONDS", "0")
+    time.sleep(0.02)
+    assert {a["name"]: a for a in commands.who(SUP_B)["agents"]}["codex-1"]["orphaned"] is False
+
+
+def test_unknown_supervisor_orphans_only_old_workers(env, bus, monkeypatch):
+    make_worker(env, bus, sup="claude-ghost", started=time.time() - 5000)
+    make_worker(env, bus, "grok-1", sup="claude-ghost", started=time.time(), adapter="grok")
+    rows = {a["name"]: a for a in commands.who(SUP_B)["agents"]}
+    assert rows["codex-1"]["orphaned"] is True and rows["grok-1"]["orphaned"] is False
+
+
+def test_supervisor_commands_record_liveness(env, bus):
+    commands.who(SUP)
+    rec = bus.agents()["claude-aaaa"]
+    assert rec["role"] == "supervisor" and rec["last_seen"] > 0
+
+
+# ---- status -------------------------------------------------------------------------------
+
+def test_status_reuses_format_status(env, bus):
+    td = make_worker(env, bus)
+    res = commands.status(SUP, "codex-1")
+    assert res["name"] == "codex-1" and res["status"] == "RUNNING"
+    assert res["text"].startswith("TASK ") and "NAME codex-1" in res["text"]
+    assert res["state"]["supervisor"] == "claude-aaaa"
+    allw = commands.status(SUP)
+    assert [w["name"] for w in allw["workers"]] == ["codex-1"]
+    assert "error" in commands.status(SUP, "nope")
+    assert td.is_dir()
+
+
+# ---- control ops --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("op", ["interrupt", "stop", "handoff", "release", "pause", "resume"])
+def test_control_op_writes_control_file_when_pilot_alive(env, bus, op):
+    td = make_worker(env, bus)
+    res = getattr(commands, op)(SUP, "codex-1")
+    assert res.get("error") is None and res["name"] == "codex-1"
+    assert controls(td) == [{"op": op, "args": {}, "from": "claude-aaaa"}]
+
+
+def test_handoff_returns_ledger_command(env, bus):
+    make_worker(env, bus)
+    res = commands.handoff(SUP, "codex-1")
+    assert "--outcome handed-off" in res["ledger"] and "--task-id 20260101-000000-codex-1" in res["ledger"]
+    assert "--provider codex" in res["ledger"]
+
+
+@pytest.mark.parametrize("op", ["interrupt", "pause", "resume"])
+def test_dead_pilot_refuses_and_writes_nothing(env, bus, op):
+    td = make_worker(env, bus, status="DONE", pid=DEAD_PID)
+    assert commands.__dict__[op](SUP, "codex-1") == {"error": "codex-1 is DONE (pilot not running)"}
+    assert controls(td) == []
+
+
+def test_set_on_dead_pilot_refuses(env, bus, monkeypatch):
+    td = make_worker(env, bus, status="DONE", pid=DEAD_PID)
+    monkeypatch.setattr("fleetlib.inspectors.inspect", lambda h, **k: {"models": []})
+    res = commands.set_model(SUP, "codex-1", model="m2")
+    assert res == {"error": "codex-1 is DONE (pilot not running)"}
+    assert controls(td) == []
+
+
+def test_stop_and_handoff_write_state_when_pilot_dead(env, bus):
+    td = make_worker(env, bus, status="IDLE", pid=DEAD_PID)
+    st = read_state(td)
+    st.pilot_exit_reason = "idle_timeout"
+    write_state(td, st)
+    assert commands.stop(SUP, "codex-1")["status"] == "DONE"
+    st = read_state(td)
+    assert st.status == "DONE" and st.pilot_exit_reason == "stopped"
+    td2 = make_worker(env, bus, "codex-2", status="INCOMPLETE", pid=DEAD_PID)
+    res = commands.handoff(SUP, "codex-2")
+    st = read_state(td2)
+    assert st.status == "HANDED_OFF" and st.pilot_exit_reason == "handed_off"
+    assert "--outcome handed-off" in res["ledger"]
+    assert controls(td) == [] and controls(td2) == []
+
+
+def test_release_with_dead_pilot_releases_held_directly(env, bus):
+    make_worker(env, bus, status="IDLE", pid=DEAD_PID)
+    m = bus.post(SUP, "codex-1", "held one")[0]
+    bus.hold("codex-1", [m.id])
+    res = commands.release(SUP, "codex-1")
+    assert res["released"] == 1
+    assert [x.body for x in bus.fetch("codex-1")] == ["held one"]
+
+
+def test_set_model_validates(env, bus, monkeypatch):
+    td = make_worker(env, bus)
+    snap = {"models": [{"id": "m1", "efforts": ["low", "high"]}, {"id": "m2", "efforts": ["low"]}],
+            "default_model": "m1"}
+    monkeypatch.setattr("fleetlib.inspectors.inspect", lambda h, **k: snap)
+    bad = commands.set_model(SUP, "codex-1", model="zzz")
+    assert "not offered" in bad["error"] and "m1, m2" in bad["error"]
+    bad = commands.set_model(SUP, "codex-1", model="m2", effort="high")
+    assert "effort 'high' is not supported" in bad["error"]
+    assert commands.set_model(SUP, "codex-1")["error"]   # nothing to set
+    assert controls(td) == []
+    ok = commands.set_model(SUP, "codex-1", model="m2", effort="low")
+    assert ok["name"] == "codex-1"
+    assert controls(td) == [{"op": "set", "args": {"model": "m2", "effort": "low"}, "from": "claude-aaaa"}]
+
+
+def test_control_unknown_worker(env, bus):
+    assert "unknown worker" in commands.stop(SUP, "nope")["error"]
+
+
+# ---- watch --------------------------------------------------------------------------------
+
+def collect(gen, n, timeout=5):
+    out = []
+    t0 = time.monotonic()
+    for line in gen:
+        out.append(line)
+        if len(out) >= n or time.monotonic() - t0 > timeout:
+            break
+    return out
+
+
+def test_watch_line_format(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    bus.post(worker_ident(), "supervisor", "line one\nline two", kind="question")
+    bus.post(worker_ident(), "supervisor", "x" * 300)
+    lines = collect(commands.iter_watch(SUP, poll=0.05), 2)
+    import re
+    pat = re.compile(r"^\[fleet\] \d\d:\d\d:\d\d codex-1 \u2192 claude-aaaa \((\w+)\): (.*)$")
+    m1, m2 = pat.match(lines[0]), pat.match(lines[1])
+    assert m1 and m1.group(1) == "question" and m1.group(2) == "line one"
+    assert m2 and m2.group(2) == "x" * 200
+    assert bus.fetch("claude-aaaa") == []   # own inbox is consumed
+
+
+def test_watch_other_agent_does_not_ack(env, bus):
+    make_worker(env, bus)
+    bus.post(SUP, "codex-1", "psst")
+    lines = collect(commands.iter_watch(SUP, "codex-1", poll=0.05), 1)
+    assert "claude-aaaa \u2192 codex-1" in lines[0]
+    assert len(bus.fetch("codex-1")) == 1
+
+
+def test_watch_you_shows_for_user_only(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    bus.post(worker_ident(), "supervisor", "plain")
+    bus.post(worker_ident(), "you", "for the human", for_user=True)
+    lines = collect(commands.iter_watch(SUP, "you", poll=0.05, from_start=True), 1)
+    assert len(lines) == 1 and "for the human" in lines[0]
+    assert len(bus.fetch("claude-aaaa")) == 2   # nothing was acked
+
+
+def test_watch_you_skips_history_by_default_and_prints_new(env, bus):
+    make_worker(env, bus)
+    bus.touch_supervisor("claude-aaaa")
+    bus.post(worker_ident(), "you", "old", for_user=True)
+    stop = threading.Event()
+    out = io.StringIO()
+    t = threading.Thread(target=commands.watch, args=(SUP, "you"),
+                         kwargs={"poll": 0.05, "stop": stop, "out": out})
+    t.start()
+    time.sleep(0.3)
+    bus.post(worker_ident(), "you", "new", for_user=True)
+    time.sleep(0.5)
+    stop.set()
+    t.join(5)
+    assert "new" in out.getvalue() and "old" not in out.getvalue()
+
+
+def test_worker_watch_is_own_inbox_only(env, bus):
+    make_worker(env, bus)
+    with pytest.raises(PermissionError):
+        next(commands.iter_watch(worker_ident(), "you"))
+    with pytest.raises(PermissionError):
+        next(commands.iter_watch(worker_ident(), "grok-1"))
+
+
+def test_log_parse_tolerates_post_key(env, bus):
+    bus.touch_supervisor("claude-aaaa")
+    bus.post(SUP_B, "claude-aaaa", "x", for_user=True)
+    entry = next(bus._log_entries())
+    assert "post" in entry
+    assert commands.message_from_log(entry).body == "x"
+
+
+# ---- CLI ----------------------------------------------------------------------------------
+
+def cli(env, *args, role=None, stdin=None):
+    import subprocess, sys
+    from conftest import SCRIPTS
+    e = os.environ.copy()
+    for k in ("FLEET_ROLE", "FLEET_AGENT", "FLEET_SUPERVISOR", "CLAUDE_CODE_SESSION_ID"):
+        e.pop(k, None)
+    e.update(FLEET_BUS=str(env / "bus"), FLEET_RUNS_DIR=str(env / "runs"), CLAUDE_CODE_SESSION_ID="bbbb-1")
+    if role:
+        e.update(FLEET_ROLE="worker", FLEET_AGENT=role, FLEET_SUPERVISOR="claude-bbbb")
+    return subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), *args], capture_output=True,
+                          text=True, env=e, cwd=env, input=stdin)
+
+
+def test_cli_send_inbox_who_status(env, bus):
+    td = make_worker(env, bus, sup="claude-bbbb")
+    r = cli(env, "send", "codex-1", "hello there")
+    assert r.returncode == 0 and r.stdout.startswith("sent ")
+    assert [m.body for m in bus.fetch("codex-1")] == ["hello there"]
+    bus.post(worker_ident(sup="claude-bbbb"), "supervisor", "reply")
+    r = cli(env, "inbox", "--json")
+    assert json.loads(r.stdout)["messages"][0]["body"] == "reply"
+    r = cli(env, "who")
+    assert "codex-1  RUNNING" in r.stdout and "claude-bbbb  supervisor" in r.stdout
+    assert "NAME codex-1" in cli(env, "status", "codex-1").stdout
+    # the fleet-status.sh form is untouched
+    assert cli(env, "status", "--task-dir", str(td)).stdout.startswith("TASK ")
+    r = cli(env, "pause", "codex-1")
+    assert r.returncode == 0 and controls(td)[0]["op"] == "pause"
+    r = cli(env, "stop", "grok-9")
+    assert r.returncode == 1 and "unknown worker" in r.stderr
+
+
+def test_cli_worker_cannot_stop(env, bus):
+    make_worker(env, bus, sup="claude-bbbb")
+    r = cli(env, "stop", "codex-1", role="codex-1")
+    assert r.returncode == 2 and "workers can't stop" in r.stderr

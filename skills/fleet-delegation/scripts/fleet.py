@@ -3,7 +3,9 @@
 
   start    start a live worker (prints the DISPATCHED block)
   pilot    run one worker's pilot (launched detached by start; not for humans)
-  status   report one live task (fleet-status.sh calls this for live tasks)
+  status   report one live task (--task-dir, as fleet-status.sh calls it) or [NAME] via the bus
+  send inbox ask who watch            messaging
+  set interrupt stop handoff release pause resume adopt    control of live workers
   whoami   print this process's fleet identity
   counts   print running worker counts (fleet-dispatch.sh's concurrency check)
   inspect  capability snapshot of a harness
@@ -12,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 VERSION = "0.8.0-dev"
@@ -79,6 +82,8 @@ def cmd_pilot(args):
 
 
 def cmd_status(args):
+    if not args.task_dir:
+        return _run_command(args, lambda c, ident: c.status(ident, args.name), _print_status)
     from fleetlib.pilot import format_status
     try:
         print(format_status(args.task_dir))
@@ -86,6 +91,131 @@ def cmd_status(args):
         print(f"TASK {Path(args.task_dir).name}")
         print(f"STATUS UNKNOWN (unreadable state.json: {e})")
     return 0
+
+
+def _print_status(res):
+    if "text" in res:
+        return res["text"]
+    return "\n".join(f"{w['name']}  {w['status']}  {w['harness']}  {w['model'] or '(cli default)'}"
+                     + ("  ORPHANED" if w["orphaned"] else "") for w in res["workers"]) or "(no workers)"
+
+
+def _print_who(res):
+    lines = []
+    for a in res["agents"]:
+        if a["role"] == "supervisor":
+            seen = a.get("last_seen")
+            ago = f"{int(time.time() - seen)}s ago" if seen else "never"
+            lines.append(f"{a['name']}  supervisor  last seen {ago}" + ("  (process alive)" if a.get("alive") else ""))
+        else:
+            lines.append(f"{a['name']}  {a['status']}  {a['harness']}  {a['model'] or '(cli default)'}"
+                         f"  effort={a['effort'] or '(cli default)'}  supervisor={a['supervisor']}"
+                         + ("  ORPHANED (try: fleet.py adopt " + a["name"] + ")" if a["orphaned"] else ""))
+    return "\n".join(lines)
+
+
+def _print_inbox(res):
+    return "\n".join(f"[{m['id']}] from {m['from']} ({m['kind']}"
+                     + (f", in reply to {m['in_reply_to']}" if m.get("in_reply_to") else "")
+                     + (", for the user" if m.get("for_user") else "") + f"):\n{m['body']}"
+                     for m in res["messages"]) or "(no messages)"
+
+
+def _print_generic(res):
+    if res.get("answer") is not None:
+        return f"answer from {res['from']}:\n{res['answer']}"
+    parts = []
+    if "sent" in res:
+        parts.append("sent " + ", ".join(res["sent"]))
+    elif "pending" in res:
+        parts.append(f"pending {res['pending']}: {res['note']}")
+    elif "adopted" in res:
+        parts.append(f"adopted {res['adopted']} from {res['from']}; moved {res['moved']} queued message(s)")
+    elif res.get("queued"):
+        parts.append(f"{res['op']} sent to {res['name']}")
+    elif "released" in res:
+        parts.append(f"released {res['released']} held message(s) for {res['name']}")
+    elif "status" in res:
+        parts.append(f"{res['name']}: {res['op']} done ({res['status']})")
+    for key in ("note", "warning"):
+        if res.get(key):
+            parts.append(f"{key.upper()} {res[key]}")
+    for w in res.get("warnings") or []:
+        parts.append(f"WARN {w}")
+    if res.get("ledger"):
+        parts.append("When you have reviewed it, record the outcome:\n  " + res["ledger"])
+    return "\n".join(parts)
+
+
+def _run_command(args, fn, render=None):
+    """Run one fleetlib.commands function as this process's identity; print
+    its dict (JSON with --json). Exit 1 when the result is an error/refusal."""
+    from fleetlib import commands
+    from fleetlib.identity import IdentityError, current_identity
+    from fleetlib.paths import NotInRepo
+    try:
+        res = fn(commands, current_identity())
+    except (IdentityError, NotInRepo) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    except PermissionError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    bad = res.get("error") or res.get("refused")
+    if bad:
+        print(f"ERROR: {bad}", file=sys.stderr)
+        return 1
+    print(json.dumps(res, indent=2, ensure_ascii=False) if getattr(args, "json", False)
+          else (render or _print_generic)(res))
+    return 0
+
+
+def _body(text):
+    return sys.stdin.read() if text == "-" else text
+
+
+def cmd_send(args):
+    return _run_command(args, lambda c, i: c.send(i, args.to, _body(args.body), kind=args.kind,
+                                                  in_reply_to=args.reply_to, for_user=args.for_user))
+
+
+def cmd_inbox(args):
+    return _run_command(args, lambda c, i: c.inbox(i, unread_only=not args.all), _print_inbox)
+
+
+def cmd_ask(args):
+    return _run_command(args, lambda c, i: c.ask(i, args.to, _body(args.question), wait_seconds=args.wait))
+
+
+def cmd_who(args):
+    return _run_command(args, lambda c, i: c.who(i), _print_who)
+
+
+def cmd_set(args):
+    if not (args.model or args.effort):
+        print("ERROR: set needs --model and/or --effort", file=sys.stderr)
+        return 2
+    return _run_command(args, lambda c, i: c.set_model(i, args.name, model=args.model, effort=args.effort))
+
+
+def cmd_watch(args):
+    from fleetlib import commands
+    from fleetlib.identity import IdentityError, current_identity
+    from fleetlib.paths import NotInRepo
+    try:
+        commands.watch(current_identity(), args.agent, from_start=args.from_start)
+    except KeyboardInterrupt:
+        return 0
+    except (IdentityError, NotInRepo, PermissionError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _control_handler(op):
+    def run(args):
+        return _run_command(args, lambda c, i: getattr(c, op)(i, args.name))
+    return run
 
 
 def cmd_whoami(args):
@@ -141,8 +271,45 @@ def main(argv=None):
     st.add_argument("--resume", help="session/thread id to reattach to")
     pi = sub.add_parser("pilot", help="run one live worker's pilot (started by `start`)")
     pi.add_argument("--task-dir", required=True)
-    sa = sub.add_parser("status", help="report one live task")
-    sa.add_argument("--task-dir", required=True)
+    sa = sub.add_parser("status", help="report one live worker (by NAME), all workers, or one task dir")
+    sa.add_argument("name", nargs="?", help="worker name (default: every worker)")
+    sa.add_argument("--task-dir", help="report this task dir directly (what fleet-status.sh uses)")
+    sa.add_argument("--json", action="store_true")
+    se = sub.add_parser("send", help="send a message ('-' as BODY reads stdin)")
+    se.add_argument("to", help="agent name, 'supervisor', 'you', or 'all'")
+    se.add_argument("body")
+    se.add_argument("--kind", default="message", choices=["message", "question", "answer", "status", "user", "system"])
+    se.add_argument("--reply-to", help="id of the message this answers")
+    se.add_argument("--for-user", action="store_true", help="address the human behind the supervisor")
+    se.add_argument("--json", action="store_true")
+    ib = sub.add_parser("inbox", help="read (and ack) your unread messages")
+    ib.add_argument("--all", action="store_true", help="include messages already read")
+    ib.add_argument("--json", action="store_true")
+    ak = sub.add_parser("ask", help="send a question and wait for the answer (up to 50 s)")
+    ak.add_argument("to")
+    ak.add_argument("question")
+    ak.add_argument("--wait", type=float, default=30, help="seconds to wait (default 30, max 50)")
+    ak.add_argument("--json", action="store_true")
+    wo = sub.add_parser("who", help="list agents: harness, model, effort, status, supervisor, orphans")
+    wo.add_argument("--json", action="store_true")
+    sm = sub.add_parser("set", help="switch a live worker's model and/or effort")
+    sm.add_argument("name")
+    sm.add_argument("--model")
+    sm.add_argument("--effort")
+    sm.add_argument("--json", action="store_true")
+    controls = {}
+    for op, text in (("interrupt", "stop the worker's current turn"), ("stop", "end the worker (DONE)"),
+                     ("handoff", "hand the worker's session to the user"),
+                     ("release", "deliver the messages held for the worker"),
+                     ("pause", "hold supervisor messages until resume"), ("resume", "undo pause"),
+                     ("adopt", "become the supervisor of a worker (e.g. an orphan)")):
+        p = sub.add_parser(op, help=text)
+        p.add_argument("name")
+        p.add_argument("--json", action="store_true")
+        controls[op] = _control_handler(op)
+    wa = sub.add_parser("watch", help="print messages as they arrive (Ctrl-C to stop)")
+    wa.add_argument("--agent", help="another agent's inbox (not consumed), or 'you' for messages meant for the user")
+    wa.add_argument("--from-start", action="store_true", help="with --agent you: include earlier messages")
     wh = sub.add_parser("whoami", help="print this process's fleet identity")
     wh.add_argument("--bus", action="store_true", help="print the bus directory instead")
     wh.add_argument("--cwd", help="with --bus: the repo to find the bus for (default: here)")
@@ -151,7 +318,8 @@ def main(argv=None):
     co.add_argument("--runs-dir", help="default: $FLEET_RUNS_DIR or ./.fleet-runs")
     args = parser.parse_args(argv)
     handlers = {"start": cmd_start, "pilot": cmd_pilot, "status": cmd_status, "whoami": cmd_whoami,
-                "counts": cmd_counts}
+                "counts": cmd_counts, "send": cmd_send, "inbox": cmd_inbox, "ask": cmd_ask, "who": cmd_who,
+                "set": cmd_set, "watch": cmd_watch, **controls}
     if args.command in handlers:
         return handlers[args.command](args)
     if args.command == "version":

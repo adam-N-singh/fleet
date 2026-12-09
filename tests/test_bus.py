@@ -394,3 +394,27 @@ def test_claim_race_exactly_one_winner(tmp_path):
         t.join(30)
     assert len(wins) == 1
     assert b.agents()["grok-4"] == {"i": wins[0]}
+
+
+def test_touch_supervisor_upserts_and_keeps_pid(bus):
+    bus.touch_supervisor("claude-zzzz")
+    rec = bus.agents()["claude-zzzz"]
+    assert rec["role"] == "supervisor" and rec["last_seen"] > 0 and "pid" not in rec
+    bus.touch_supervisor("claude-zzzz", pid=4242)
+    first = bus.agents()["claude-zzzz"]["last_seen"]
+    bus.touch_supervisor("claude-zzzz")
+    rec = bus.agents()["claude-zzzz"]
+    assert rec["pid"] == 4242 and rec["last_seen"] >= first
+    bus.touch_supervisor("codex-1")   # a worker's record is never overwritten
+    assert bus.agents()["codex-1"]["role"] == "worker"
+
+
+def test_move_pending_repoints_matching_unread_only(bus):
+    bus.register("claude-bbbb", {"role": "supervisor"})
+    bus.post(worker("codex-1"), "supervisor", "mine")
+    bus.post(worker("grok-1"), "supervisor", "not mine")
+    moved = bus.move_pending("claude-707a", "claude-bbbb", lambda m: m.sender == "codex-1")
+    assert moved == 1
+    got = bus.fetch("claude-bbbb")
+    assert [(m.sender, m.to, m.body) for m in got] == [("codex-1", "claude-bbbb", "mine")]
+    assert [m.body for m in bus.fetch("claude-707a")] == ["not mine"]
