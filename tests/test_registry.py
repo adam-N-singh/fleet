@@ -137,6 +137,20 @@ def test_list_future_review_not_flagged(tmp_path, isolated_env):
     assert "REVIEW_DUE" not in r.stdout
 
 
+def test_list_shows_live_and_effort(tmp_path, isolated_env):
+    data = json.loads(json.dumps(MINIMAL))
+    data["providers"]["codex"]["live"] = True
+    data["providers"]["codex"]["default_effort"] = "high"
+    write_registry(tmp_path / ".fleet" / "providers.json", data)
+    r = run_tool("registry.py", "list", env=isolated_env, cwd=tmp_path)
+    assert r.returncode == 0
+    assert "live=true" in r.stdout and "effort=high" in r.stdout
+    # unset -> live=false, effort=(cli default)
+    write_registry(tmp_path / ".fleet" / "providers.json", MINIMAL)
+    r = run_tool("registry.py", "list", env=isolated_env, cwd=tmp_path)
+    assert "live=false" in r.stdout and "effort=(cli default)" in r.stdout
+
+
 def test_list_shows_supervisor_rates(tmp_path, isolated_env):
     data = json.loads(json.dumps(MINIMAL))
     data["supervisor"] = {"model": "claude-fable-5", "input_per_mtok": 5,
@@ -235,3 +249,53 @@ def test_validate_supervisor_ok_and_absent_ok(tmp_path, isolated_env):
     write_registry(tmp_path / ".fleet" / "providers.json", MINIMAL)
     r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
     assert r.returncode == 0
+
+
+def test_validate_new_fields_types(tmp_path, isolated_env):
+    good = {"live": True, "default_effort": "high",
+            "effort_by_task_type": {"review": "high"},
+            "benchmarks": [{"model": "m", "note": "n", "source": "s", "date": "2026-07-01"}]}
+    data = json.loads(json.dumps(MINIMAL))
+    data["providers"]["codex"].update(good)
+    data["supervisor"] = {"model": "m", "input_per_mtok": 5, "output_per_mtok": 25,
+                          "subagent_models": ["haiku"]}
+    write_registry(tmp_path / ".fleet" / "providers.json", data)
+    r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout
+
+    bad = [
+        ("live", "yes", "codex: live must be a bool"),
+        ("default_effort", 3, "codex: default_effort must be a string"),
+        ("effort_by_task_type", {"review": 1}, "codex: effort_by_task_type must map string to string"),
+        ("benchmarks", [{"model": "m", "note": "n", "source": "s", "date": "July"}],
+         "codex: benchmarks[0].date must be an ISO date"),
+    ]
+    for field, value, expect in bad:
+        d = json.loads(json.dumps(data))
+        d["providers"]["codex"][field] = value
+        write_registry(tmp_path / ".fleet" / "providers.json", d)
+        r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
+        assert r.returncode == 1, field
+        lines = [ln for ln in r.stdout.splitlines() if ln.startswith("PROBLEM")]
+        assert len(lines) == 1 and expect in lines[0], (field, r.stdout)
+
+    d = json.loads(json.dumps(data))
+    d["providers"]["codex"]["benchmarks"] = [{"model": "m", "note": 1, "source": "s",
+                                              "date": "2026-07-01"}]
+    write_registry(tmp_path / ".fleet" / "providers.json", d)
+    r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
+    assert "benchmarks[0].note must be a string" in r.stdout
+
+    d = json.loads(json.dumps(data))
+    d["providers"]["codex"]["benchmarks"] = "nope"
+    write_registry(tmp_path / ".fleet" / "providers.json", d)
+    r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
+    assert "codex: benchmarks must be a list of objects" in r.stdout
+
+    d = json.loads(json.dumps(data))
+    d["supervisor"]["subagent_models"] = ["ok", 5]
+    write_registry(tmp_path / ".fleet" / "providers.json", d)
+    r = run_tool("registry.py", "validate", env=isolated_env, cwd=tmp_path)
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("PROBLEM")]
+    assert r.returncode == 1 and len(lines) == 1
+    assert "supervisor.subagent_models must be a list of strings" in lines[0]

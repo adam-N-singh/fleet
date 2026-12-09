@@ -12,6 +12,7 @@ Registry resolution order:
   2. ./.fleet/providers.json   (project-level)
   3. ~/.fleet/providers.json   (user-level)
 """
+import datetime
 import json
 import os
 import sys
@@ -53,6 +54,41 @@ def get_nested(d, dotted, default=None):
             return default
         cur = cur[part]
     return cur
+
+
+def _is_iso_date(v):
+    try:
+        datetime.date.fromisoformat(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _check_live_fields(name, p):
+    """Problems with the live-worker fields of one provider entry."""
+    out = []
+    if "live" in p and not isinstance(p["live"], bool):
+        out.append(f"{name}: live must be a bool")
+    if "default_effort" in p and not isinstance(p["default_effort"], str):
+        out.append(f"{name}: default_effort must be a string")
+    ebt = p.get("effort_by_task_type")
+    if "effort_by_task_type" in p and not (
+            isinstance(ebt, dict)
+            and all(isinstance(k, str) and isinstance(v, str) for k, v in ebt.items())):
+        out.append(f"{name}: effort_by_task_type must map string to string")
+    if "benchmarks" in p:
+        bm = p["benchmarks"]
+        if not (isinstance(bm, list) and all(isinstance(b, dict) for b in bm)):
+            out.append(f"{name}: benchmarks must be a list of objects with string "
+                       f"model, note, source, date")
+        else:
+            for i, b in enumerate(bm):
+                for k in ("model", "note", "source", "date"):
+                    if not isinstance(b.get(k), str):
+                        out.append(f"{name}: benchmarks[{i}].{k} must be a string")
+                if isinstance(b.get("date"), str) and not _is_iso_date(b["date"]):
+                    out.append(f"{name}: benchmarks[{i}].date must be an ISO date (YYYY-MM-DD)")
+    return out
 
 
 def main():
@@ -122,7 +158,9 @@ def main():
             print(f"\n{name}: adapter={p.get('adapter', '?')} "
                   f"model={p.get('default_model') or '(cli default)'} "
                   f"access={p.get('access', '?')} cost={cost_s} "
-                  f"max_workers={p.get('max_workers', 2)} trust={p.get('trust', 'standard')}")
+                  f"max_workers={p.get('max_workers', 2)} trust={p.get('trust', 'standard')} "
+                  f"live={'true' if p.get('live') is True else 'false'} "
+                  f"effort={p.get('default_effort') or '(cli default)'}")
             for k in ("strengths", "weaknesses"):
                 v = p.get(k)
                 if v:
@@ -134,7 +172,6 @@ def main():
                 print(f"  soft_weekly_cap: {json.dumps(cap)} (check pacing: ledger.py usage)")
             ra = p.get("review_after")
             if ra:
-                import datetime
                 try:
                     due = datetime.date.fromisoformat(ra) < datetime.date.today()
                 except ValueError:
@@ -163,6 +200,7 @@ def main():
             if p.get("adapter") == "opencode" and p.get("enabled") and not p.get("default_model"):
                 problems.append(f"{name}: opencode adapter requires default_model "
                                 f"in provider/model form (e.g. deepseek/deepseek-chat)")
+            problems.extend(_check_live_fields(name, p))
         for name in data.get("routing", {}).get("prefer_order", []):
             if name not in providers:
                 problems.append(f"routing.prefer_order references unknown provider '{name}'")
@@ -177,6 +215,10 @@ def main():
                 for k in ("cache_read_per_mtok", "cache_write_per_mtok"):
                     if k in sup and not isinstance(sup[k], (int, float)):
                         problems.append(f"supervisor.{k} must be numeric when present")
+            sm = sup.get("subagent_models") if isinstance(sup, dict) else None
+            if sm is not None and not (isinstance(sm, list)
+                                       and all(isinstance(x, str) for x in sm)):
+                problems.append("supervisor.subagent_models must be a list of strings")
         if problems:
             for p in problems:
                 print(f"PROBLEM {p}")
