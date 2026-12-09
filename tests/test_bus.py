@@ -313,3 +313,39 @@ def test_broadcast_counts_as_one_toward_cap(bus):
     assert len(bus.post(w, "all", "broadcast")) == 3  # 20th post, 3 recipients
     with pytest.raises(SendRefused):
         bus.post(w, "grok-1", "21st")
+
+
+def test_broadcast_shares_one_post_id_and_counts_once(bus):
+    w = worker("codex-1")
+    for i in range(18):
+        bus.post(w, "grok-1", f"m{i}")
+    assert len(bus.post(w, "all", "broadcast")) == 3
+    posts = [json.loads(l)["post"] for l in
+             (bus.root / "log.jsonl").read_text(encoding="utf-8").splitlines()][-3:]
+    assert len(set(posts)) == 1
+    bus.post(w, "grok-1", "20th")
+    with pytest.raises(SendRefused):
+        bus.post(w, "grok-1", "21st")
+
+
+def test_ack_vs_hold_race_exactly_one_winner(bus):
+    ids = [bus.post(SUP, "codex-1", f"m{i}")[0].id for i in range(150)]
+    res = {}
+
+    def run(kind, fn):
+        res[kind] = [i for i in ids if fn("codex-1", [i])]
+
+    ts = [threading.Thread(target=run, args=("ack", bus.ack)),
+          threading.Thread(target=run, args=("hold", bus.hold))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(60)
+    assert set(res["ack"]).isdisjoint(res["hold"])
+    assert set(res["ack"]) | set(res["hold"]) == set(ids)
+    inbox = bus.root / "inbox" / "codex-1"
+    read = {p.stem for p in (inbox / "read").glob("*.json")}
+    held = {p.stem for p in (inbox / "held").glob("*.json")}
+    assert read == set(res["ack"]) and held == set(res["hold"])
+    assert bus.release("codex-1") == len(held)
+    assert {m.id for m in bus.fetch("codex-1")} == held

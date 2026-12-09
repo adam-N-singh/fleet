@@ -242,8 +242,9 @@ class Bus:
         msg.id = self._next_id()
         _write_atomic(self.root / "inbox" / msg.to / f"from-{msg.sender}" / f"{msg.id}.json",
                       msg.to_json().encode("utf-8"))
-        self._append_log(msg, post_id or msg.id)
-        return msg.id
+        pid = post_id or msg.id
+        self._append_log(msg, pid)
+        return pid
 
     def _notify_supervisor(self, sender: Identity, text: str) -> None:
         if not sender.supervisor:
@@ -309,7 +310,9 @@ class Bus:
     def _reject(self, name: str, path: Path, why: str) -> None:
         dest = self._inbox(name) / "rejected" / f"{path.parent.name}__{path.name}"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if not _claim(path, dest):
+        with self._lock():
+            claimed = _claim(path, dest)
+        if not claimed:
             return  # someone else already handled it
         sup = self.agents().get(name, {}).get("supervisor") or name
         self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/")
@@ -348,10 +351,13 @@ class Bus:
         dest_dir = self._inbox(name) / sub
         dest_dir.mkdir(parents=True, exist_ok=True)
         moved = []
-        for mid in ids:
-            src = self._find(name, mid)
-            if src is not None and _claim(src, dest_dir / f"{mid}.json"):
-                moved.append(mid)
+        # Under the bus lock so ack vs hold of one id cannot both win (the
+        # hard-link claim is only exclusive per destination).
+        with self._lock():
+            for mid in ids:
+                src = self._find(name, mid)
+                if src is not None and _claim(src, dest_dir / f"{mid}.json"):
+                    moved.append(mid)
         return moved
 
     def ack(self, name: str, ids: list[str]) -> list[str]:
@@ -376,8 +382,9 @@ class Bus:
                 msg = Message.from_json(p.read_bytes())
                 dest = self._inbox(name) / f"from-{_check_name(msg.sender)}" / p.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                if _claim(p, dest):
-                    n += 1
+                with self._lock():
+                    if p.exists() and _claim(p, dest):
+                        n += 1
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return n
