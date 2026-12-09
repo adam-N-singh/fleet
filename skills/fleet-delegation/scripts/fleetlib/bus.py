@@ -1,0 +1,345 @@
+"""File-per-message bus shared by the supervisor, pilots, MCP server, hooks and CLI.
+
+Layout under the bus root:
+  agents/<name>.json                       registry
+  inbox/<name>/from-<sender>/<id>.json     unread (folder name must match "from")
+  inbox/<name>/read|held|rejected/         acked / parked / forged
+  log.jsonl, log.lock                      append-only log guarded by an exclusive lock
+
+Processes never share a handle: every write is tmp + os.replace, and the log
+(plus the hop/send-cap reads) is serialised through one cross-process lock.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Iterator
+
+from .identity import Identity
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+KINDS = {"message", "question", "answer", "status", "user", "system"}
+SYSTEM_SENDER = "fleet"
+USER_NAME = "you"
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_LOCK_DEADLINE = 30.0
+
+
+class SendRefused(Exception):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass
+class Message:
+    id: str
+    ts: float
+    sender: str
+    to: str
+    kind: str
+    body: str
+    task: str | None = None
+    in_reply_to: str | None = None
+    hops: int = 0
+    for_user: bool = False
+
+    def to_json(self) -> str:
+        d = asdict(self)
+        d["from"] = d.pop("sender")
+        return json.dumps(d, ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, s: str | bytes) -> "Message":
+        d = json.loads(s)
+        d["sender"] = d.pop("from")
+        return cls(**d)
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def _check_name(name: str) -> str:
+    if not isinstance(name, str) or not _NAME_RE.match(name):
+        raise ValueError(f"invalid agent name {name!r}")
+    return name
+
+
+def _new_id() -> str:
+    return f"{time.time_ns():020d}-{secrets.token_hex(2)}"
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.{secrets.token_hex(2)}.tmp")
+    tmp.write_bytes(data)
+    for attempt in range(50):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: target briefly held open by a reader
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
+
+
+class Bus:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    # ---- lock -----------------------------------------------------------
+    @contextlib.contextmanager
+    def _lock(self) -> Iterator[None]:
+        fd = os.open(self.root / "log.lock", os.O_RDWR | os.O_CREAT, 0o666)
+        deadline = time.monotonic() + _LOCK_DEADLINE
+        try:
+            if os.name == "nt":
+                while True:
+                    os.lseek(fd, 0, 0)
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # retries ~10 s itself
+                        break
+                    except OSError:
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("could not lock the bus log")
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    os.lseek(fd, 0, 0)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _log_entries(self) -> Iterator[dict]:
+        try:
+            raw = (self.root / "log.jsonl").read_bytes()
+        except FileNotFoundError:
+            return
+        for line in raw.split(b"\n"):
+            if not line:
+                continue
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+    def _append_log(self, msg: Message) -> None:
+        with open(self.root / "log.jsonl", "ab") as f:
+            f.write(msg.to_json().encode("utf-8") + b"\n")
+
+    # ---- registry -------------------------------------------------------
+    def register(self, name: str, info: dict) -> None:
+        _check_name(name)
+        _write_atomic(self.root / "agents" / f"{name}.json",
+                      json.dumps(info, ensure_ascii=False).encode("utf-8"))
+
+    def agents(self) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        d = self.root / "agents"
+        if not d.is_dir():
+            return out
+        for p in sorted(d.glob("*.json")):
+            try:
+                out[p.stem] = json.loads(p.read_bytes())
+            except (OSError, ValueError):
+                continue
+        return out
+
+    # ---- sending --------------------------------------------------------
+    def _recipients(self, sender: Identity, to: str, for_user: bool) -> tuple[list[str], bool]:
+        sup = sender.supervisor
+        if to == USER_NAME and sender.role == "worker" and sup:
+            to, for_user = sup, True
+        elif for_user and sup:
+            to = sup
+        elif to == "supervisor":
+            if not sup:
+                raise SendRefused("no supervisor to send to")
+            to = sup
+        if to == "all":
+            names = [n for n in self.agents() if n != sender.name]
+            if not names:
+                raise SendRefused("no other agents registered")
+            return names, for_user
+        _check_name(to)
+        if to != USER_NAME and to != sup and to not in self.agents():
+            raise SendRefused(f"unknown recipient '{to}'")
+        return [to], for_user
+
+    def _deliver(self, msg: Message) -> None:
+        _write_atomic(self.root / "inbox" / msg.to / f"from-{msg.sender}" / f"{msg.id}.json",
+                      msg.to_json().encode("utf-8"))
+        self._append_log(msg)
+
+    def _notify_supervisor(self, sender: Identity, text: str) -> None:
+        if not sender.supervisor:
+            return
+        self._system(sender.supervisor, f"{sender.name}: {text}")
+
+    def _system(self, to: str, body: str) -> None:
+        msg = Message(id=_new_id(), ts=time.time(), sender=SYSTEM_SENDER, to=to,
+                      kind="system", body=body)
+        with self._lock():
+            self._deliver(msg)
+
+    def post(self, sender: Identity, to: str, body: str, kind: str = "message", *,
+             task: str | None = None, in_reply_to: str | None = None,
+             for_user: bool = False) -> list[Message]:
+        _check_name(sender.name)
+        if kind not in KINDS:
+            raise ValueError(f"unknown kind {kind!r}")
+        recipients, for_user = self._recipients(sender, to, for_user)
+        exempt = sender.role == "supervisor" or sender.name in (USER_NAME, SYSTEM_SENDER)
+        max_hops = _env_int("FLEET_MAX_HOPS", 6)
+        cap = _env_int("FLEET_SEND_CAP", 20)
+        window = _env_int("FLEET_SEND_WINDOW", 600)
+        refusal: str | None = None
+        sent: list[Message] = []
+        with self._lock():
+            hops = 0
+            if in_reply_to and not exempt:
+                for e in self._log_entries():
+                    if e.get("id") == in_reply_to:
+                        hops = int(e.get("hops", 0)) + 1
+                        break
+            if hops > max_hops:
+                refusal = f"hop limit {max_hops} reached"
+            elif not exempt:
+                cutoff = time.time() - window
+                recent = sum(1 for e in self._log_entries()
+                             if e.get("from") == sender.name and e.get("ts", 0) > cutoff)
+                if recent >= cap:
+                    refusal = f"send cap {cap} per {window // 60} min reached"
+            if refusal is None:
+                for r in recipients:
+                    msg = Message(id=_new_id(), ts=time.time(), sender=sender.name, to=r,
+                                  kind=kind, body=body, task=task, in_reply_to=in_reply_to,
+                                  hops=hops, for_user=for_user)
+                    self._deliver(msg)
+                    sent.append(msg)
+        if refusal is not None:
+            self._notify_supervisor(sender, f"message to '{to}' refused: {refusal}")
+            raise SendRefused(refusal)
+        return sent
+
+    # ---- receiving ------------------------------------------------------
+    def _inbox(self, name: str) -> Path:
+        return self.root / "inbox" / _check_name(name)
+
+    def _find(self, name: str, mid: str) -> Path | None:
+        for p in self._inbox(name).glob(f"from-*/{mid}.json"):
+            return p
+        return None
+
+    def _reject(self, name: str, path: Path, why: str) -> None:
+        dest = self._inbox(name) / "rejected" / f"{path.parent.name}__{path.name}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(path, dest)
+        except OSError:
+            return  # someone else already handled it
+        sup = self.agents().get(name, {}).get("supervisor") or name
+        self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/")
+
+    def fetch(self, name: str, *, include_read: bool = False) -> list[Message]:
+        out: list[Message] = []
+        inbox = self._inbox(name)
+        for p in sorted(inbox.glob("from-*/*.json")):
+            folder = p.parent.name[len("from-"):]
+            try:
+                msg = Message.from_json(p.read_bytes())
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                continue
+            except (ValueError, KeyError, TypeError):
+                self._reject(name, p, f"unreadable file in from-{folder}")
+                continue
+            except OSError:
+                continue
+            if msg.sender != folder:
+                self._reject(name, p, f"file in from-{folder} claims to be from {msg.sender}")
+                continue
+            out.append(msg)
+        if include_read:
+            for p in (inbox / "read").glob("*.json"):
+                try:
+                    out.append(Message.from_json(p.read_bytes()))
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        return sorted(out, key=lambda m: m.id)
+
+    def _move(self, name: str, ids: list[str], sub: str) -> None:
+        dest_dir = self._inbox(name) / sub
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for mid in ids:
+            src = self._find(name, mid)
+            if src is None:
+                continue
+            try:
+                os.replace(src, dest_dir / f"{mid}.json")
+            except OSError:
+                continue  # raced with another consumer
+
+    def ack(self, name: str, ids: list[str]) -> None:
+        self._move(name, list(ids), "read")
+
+    def hold(self, name: str, ids: list[str]) -> None:
+        self._move(name, list(ids), "held")
+
+    def held(self, name: str) -> list[Message]:
+        out = []
+        for p in (self._inbox(name) / "held").glob("*.json"):
+            try:
+                out.append(Message.from_json(p.read_bytes()))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return sorted(out, key=lambda m: m.id)
+
+    def release(self, name: str) -> int:
+        n = 0
+        for p in sorted((self._inbox(name) / "held").glob("*.json")):
+            try:
+                msg = Message.from_json(p.read_bytes())
+                dest = self._inbox(name) / f"from-{_check_name(msg.sender)}" / p.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(p, dest)
+                n += 1
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return n
+
+    def watch(self, name: str, *, poll: float = 0.5, ack: bool = True,
+              stop: threading.Event | None = None) -> Iterator[Message]:
+        """Yield messages as they arrive. With ack=True each message is moved
+        to read/ just before it is yielded (at-most-once delivery)."""
+        stop = stop or threading.Event()
+        while not stop.is_set():
+            for msg in self.fetch(name):
+                if ack:
+                    self.ack(name, [msg.id])
+                yield msg
+                if stop.is_set():
+                    return
+            stop.wait(poll)
