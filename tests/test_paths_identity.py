@@ -153,3 +153,21 @@ def test_identity_session_id_arg():
 
 def test_identity_default_supervisor():
     assert current_identity({}) == Identity("supervisor", "supervisor", None)
+
+
+@pytest.mark.parametrize("marker", ["GROK_SESSION_ID", "GROK_HOOK_EVENT"])
+def test_grok_marker_without_worker_role_is_none(marker):
+    # Grok runs Claude plugins' hooks in its own sessions, with Claude-style
+    # payloads whose session_id is the Grok session: no fleet identity there.
+    none = Identity("", "none", None)
+    assert current_identity({marker: "x"}) == none
+    assert current_identity({marker: "x", "CLAUDE_CODE_SESSION_ID": SID, "CLAUDECODE": "1"}) == none
+    assert current_identity({marker: "x", "FLEET_AGENT": "boss"}) == none
+    assert current_identity({marker: "x"}, session_id=SID) == none
+    assert current_identity({marker: ""}) == Identity("supervisor", "supervisor", None)
+
+
+def test_worker_role_wins_over_grok_markers():
+    env = {"FLEET_ROLE": "worker", "FLEET_AGENT": "grok-2", "FLEET_SUPERVISOR": "claude-707a",
+           "GROK_SESSION_ID": "g", "GROK_HOOK_EVENT": "post_tool_use", "CLAUDE_CODE_SESSION_ID": SID}
+    assert current_identity(env) == Identity("grok-2", "worker", "claude-707a")

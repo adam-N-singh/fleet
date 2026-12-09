@@ -10,6 +10,7 @@
   counts   print running worker counts (fleet-dispatch.sh's concurrency check)
   inspect  capability snapshot of a harness
   recommend  fit-check evidence per harness x model pair (the supervisor decides)
+  mcp      the fleet MCP server on stdio (started by an MCP client: .mcp.json, or a worker's driver)
 """
 import argparse
 import json
@@ -18,7 +19,8 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.8.0-dev"
+from fleetlib import VERSION
+from fleetlib.identity import NO_IDENTITY
 
 
 def cmd_inspect(args, parser):
@@ -67,8 +69,9 @@ def cmd_start(args):
     except IdentityError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
-    if ident.role == "worker":  # before reading anything: a worker gets no further
-        print("ERROR: workers can't start workers", file=sys.stderr)
+    if ident.role != "supervisor":  # before reading anything: a worker (or nobody) gets no further
+        print("ERROR: " + ("workers can't start workers" if ident.role == "worker" else NO_IDENTITY),
+              file=sys.stderr)
         return 2
     if args.brief is not None:
         try:
@@ -178,7 +181,10 @@ def _run_command(args, fn, render=None):
     from fleetlib.identity import IdentityError, current_identity
     from fleetlib.paths import NotInRepo
     try:
-        res = fn(commands, current_identity())
+        ident = current_identity()
+        if ident.role == "none":
+            raise IdentityError(NO_IDENTITY)
+        res = fn(commands, ident)
     except (IdentityError, NotInRepo) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
@@ -227,7 +233,10 @@ def cmd_watch(args):
     from fleetlib.identity import IdentityError, current_identity
     from fleetlib.paths import NotInRepo
     try:
-        commands.watch(current_identity(), args.agent, from_start=args.from_start)
+        ident = current_identity()
+        if ident.role == "none":
+            raise IdentityError(NO_IDENTITY)
+        commands.watch(ident, args.agent, from_start=args.from_start)
     except KeyboardInterrupt:
         return 0
     except (IdentityError, NotInRepo, PermissionError) as e:
@@ -253,11 +262,19 @@ def cmd_whoami(args):
             return 2
         return 0
     try:
-        print(current_identity().name)
+        ident = current_identity()
+        if ident.role == "none":
+            raise IdentityError(NO_IDENTITY)
+        print(ident.name)
     except IdentityError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     return 0
+
+
+def cmd_mcp(args):
+    from fleetlib.mcp_server import run_stdio
+    return run_stdio()
 
 
 def cmd_counts(args):
@@ -345,10 +362,11 @@ def main(argv=None):
     co = sub.add_parser("counts", help="print TOTAL <n> PROVIDER <m> running workers")
     co.add_argument("--provider")
     co.add_argument("--runs-dir", help="default: $FLEET_RUNS_DIR or ./.fleet-runs")
+    sub.add_parser("mcp", help="serve the fleet MCP tools on stdio (started by an MCP client)")
     args = parser.parse_args(argv)
     handlers = {"start": cmd_start, "pilot": cmd_pilot, "status": cmd_status, "whoami": cmd_whoami,
                 "counts": cmd_counts, "send": cmd_send, "inbox": cmd_inbox, "ask": cmd_ask, "who": cmd_who,
-                "set": cmd_set, "watch": cmd_watch, "recommend": cmd_recommend, **controls}
+                "set": cmd_set, "watch": cmd_watch, "recommend": cmd_recommend, "mcp": cmd_mcp, **controls}
     if args.command in handlers:
         return handlers[args.command](args)
     if args.command == "version":

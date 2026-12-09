@@ -9,12 +9,18 @@ Control ops (set, interrupt, stop, handoff, pause, resume, release) are written
 as control files for the worker's pilot. A worker whose pilot is not running
 has nobody to read them, so `stop`, `handoff` and `release` act on the state
 and the bus directly and the rest refuse.
+
+`start` starts a worker the way fleet-dispatch.sh does; its refusals raise
+pilot.StartRefused (exit code + the lines the scripts print).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import asdict, fields
@@ -22,16 +28,21 @@ from pathlib import Path
 from typing import Iterator, TextIO
 
 from .bus import Bus, Message, SendRefused, SYSTEM_SENDER, USER_NAME
-from .identity import Identity
-from .paths import bus_root, runs_dir
-from .pilot import TERMINAL, SCRIPTS_DIR, format_status, write_control
+from .identity import NO_IDENTITY, Identity
+from .paths import bus_root, find_bash, runs_dir
+from .pilot import (LIVE_ADAPTERS, TERMINAL, SCRIPTS_DIR, StartRefused, _load_registry, format_status,
+                    start_live, write_control)
 from .state import STATE_FILE, WorkerState, effective_status, pid_alive, read_state, write_state
 
 MAX_ASK_WAIT = 50
 ORPHAN_SECONDS = 900
 ASK_POLL = 0.2
 PENDING_NOTE = "the answer will arrive as a pushed message"
+DISPATCH_TIMEOUT = 180.0   # fleet-dispatch.sh waits ~10 s for a session id; this is the backstop
+NO_BASH = "one-shot dispatch needs Git Bash (install Git for Windows) or a live provider"
 _MESSAGE_FIELDS = {f.name for f in fields(Message)}
+_KEY_LINE = re.compile(r"^([A-Z][A-Z0-9_]*)(?: (.*))?$")
+_SECTION = re.compile(r"^[A-Z][A-Z0-9_]*:")   # FINAL_MESSAGE:, ERRORS:, NEXT: ... (free text follows)
 
 
 # -- plumbing ---------------------------------------------------------------------------
@@ -42,10 +53,14 @@ def _bus() -> Bus:
 
 def _require_supervisor(ident: Identity, op: str) -> None:
     if ident.role != "supervisor":
-        raise PermissionError(f"workers can't {op}")
+        raise PermissionError(f"workers can't {op}" if ident.role == "worker" else NO_IDENTITY)
 
 
 def _touch(bus: Bus, ident: Identity) -> None:
+    """Every command that reads or posts calls this first: role "none" (a
+    process fleet doesn't know, e.g. a Grok hook) gets no further."""
+    if ident.role not in ("supervisor", "worker"):
+        raise PermissionError(NO_IDENTITY)
     if ident.role == "supervisor":
         bus.touch_supervisor(ident.name)
 
@@ -408,6 +423,117 @@ def adopt(ident: Identity, name: str) -> dict:
     # task id; the worker's own replies carry its name as sender.
     out["moved"] = bus.move_pending(old, new, lambda m: m.sender == name or m.task == st.task_id)
     return out
+
+
+# -- start ------------------------------------------------------------------------------
+
+def _is_live(provider: str) -> bool:
+    """fleet-dispatch.sh's test: "live": true on a codex or grok adapter
+    (`registry.py get` prints true for both true and "true")."""
+    _, reg = _load_registry()
+    entry = ((reg or {}).get("providers") or {}).get(provider)
+    if not isinstance(entry, dict):
+        return False
+    live = entry.get("live")
+    return (live is True or live == "true") and entry.get("adapter") in LIVE_ADAPTERS
+
+
+def parse_key_lines(text: str) -> dict:
+    """The `KEY value` lines fleet-dispatch.sh (and fleet-status.sh, for a
+    worker that finished at once) print, as {"key": "value"}; a bare KEY
+    (DISPATCHED) is True. Parsing stops at the first section header
+    (FINAL_MESSAGE:, ERRORS:, NEXT: ...), whose free text could look like
+    keys; "output" keeps the whole text."""
+    out: dict = {}
+    for line in text.splitlines():
+        line = line.rstrip("\r")
+        if _SECTION.match(line):
+            break
+        m = _KEY_LINE.match(line)
+        if m and m.group(1).lower() not in out:
+            out[m.group(1).lower()] = True if m.group(2) is None else m.group(2)
+    prov = out.get("provider")   # the status block says "PROVIDER <p> MODEL <m>" on one line
+    if isinstance(prov, str) and " MODEL " in prov and "model" not in out:
+        out["provider"], out["model"] = prov.split(" MODEL ", 1)
+    out["output"] = text
+    return out
+
+
+def _dispatch_one_shot(ident: Identity, provider: str, brief_text: str, *, model: str | None,
+                       effort: str | None, task_type: str | None, cwd: str | None,
+                       resume: str | None) -> dict:
+    bash = find_bash()
+    if not bash:
+        raise StartRefused(2, [f"ERROR: {NO_BASH}"], kind="error")
+    fd, brief = tempfile.mkstemp(prefix="fleet-brief-", suffix=".md")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(brief_text.encode("utf-8"))
+        # forward slashes: Git Bash takes C:/... paths as they are
+        argv = [bash, (SCRIPTS_DIR / "fleet-dispatch.sh").as_posix(), "--provider", provider,
+                "--brief", Path(brief).as_posix()]
+        for flag, value in (("--model", model), ("--effort", effort), ("--cwd", cwd),
+                            ("--resume", resume), ("--task-type", task_type)):
+            if value:
+                argv += [flag, str(value)]
+        # The script names the worker's supervisor with `fleet.py whoami`:
+        # make that answer this identity, whatever the environment says.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "FLEET_ROLE"}
+        env["FLEET_AGENT"] = ident.name
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        try:
+            r = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                               timeout=DISPATCH_TIMEOUT, **kw)
+        except subprocess.TimeoutExpired:
+            raise StartRefused(1, [f"ERROR: fleet-dispatch.sh did not finish within {DISPATCH_TIMEOUT:g}s"],
+                               kind="error") from None
+        except OSError as e:
+            raise StartRefused(2, [f"ERROR: could not run {bash}: {e}"], kind="error") from e
+    finally:
+        try:
+            os.unlink(brief)   # the script copied it into the task dir
+        except OSError:
+            pass
+    out = r.stdout.decode("utf-8", errors="replace")
+    if r.returncode != 0:
+        text = out + r.stderr.decode("utf-8", errors="replace")
+        lines = [ln.rstrip("\r") for ln in text.splitlines() if ln.strip()]
+        kind = "unavailable" if r.returncode in (3, 4) else "busy" if r.returncode == 5 else "error"
+        raise StartRefused(r.returncode, lines or [f"ERROR: fleet-dispatch.sh exited {r.returncode}"],
+                           kind=kind)
+    res = parse_key_lines(out)
+    res.setdefault("dispatched", False)   # no DISPATCHED line: it printed a status block instead
+    return res
+
+
+def start(ident: Identity, *, provider: str, brief_text: str, model: str | None = None,
+          effort: str | None = None, task_type: str | None = None, cwd: str | None = None,
+          resume: str | None = None) -> dict:
+    """Start a worker on `provider`, as fleet-dispatch.sh would.
+
+    A live provider runs pilot.start_live, the logic behind `fleet.py start`,
+    and returns its DISPATCHED fields as lower-case keys plus "dispatched";
+    one that failed before it had a session has dispatched False and
+    "report", its status block. Any other provider runs fleet-dispatch.sh
+    through Git Bash (find_bash) with the brief in a temp file, deleted
+    afterwards, and returns the KEY value lines it printed (DISPATCHED as
+    "dispatched": true) plus "output". Refusals raise StartRefused: exit code 2 bad input,
+    1 no registry, 3/4 PROVIDER_UNAVAILABLE and 5 BUSY (the cascade signals)."""
+    _require_supervisor(ident, "start workers")
+    if not brief_text or not brief_text.strip():
+        raise StartRefused(2, ["ERROR: the brief is empty"], kind="error")
+    if _is_live(provider):
+        res = start_live(ident, provider=provider, brief_text=brief_text, model=model or None,
+                         effort=effort or None, task_type=task_type or None, cwd=cwd or None,
+                         resume=resume or None)
+        # failed before it had a session: not dispatched, and the status block
+        # says why (the cascade signal), as `fleet.py start` prints it
+        res["dispatched"] = not (res["status"] in TERMINAL and res["session"] == "pending")
+        if not res["dispatched"]:
+            res["report"] = format_status(res["task_dir"])
+        return res
+    return _dispatch_one_shot(ident, provider, brief_text, model=model or None, effort=effort or None,
+                              task_type=task_type or None, cwd=cwd or None, resume=resume or None)
 
 
 # -- watch ------------------------------------------------------------------------------

@@ -36,7 +36,7 @@ from typing import Any, Literal
 from .bus import SYSTEM_SENDER, USER_NAME, Bus, Message, SendRefused
 from .drivers.base import WORKER_VARS, DriverError, WorkerSpec, without_session_vars, worker_env
 from .events import EventLog
-from .identity import Identity
+from .identity import NO_IDENTITY, Identity
 from .paths import NotInRepo, bus_root as default_bus_root, cli_argv, runs_dir as default_runs_dir
 from .selection import resolve, validate
 from .state import WorkerState, claim_name, effective_status, read_state, running_counts, write_state
@@ -258,8 +258,8 @@ def start_live(ident: Identity, *, provider: str, brief_text: str, model: str | 
     snapshot before anything is written. Runs dir and registry are found from
     this process's working directory, like fleet-dispatch.sh; the worker runs
     in `cwd` (default: this process's working directory)."""
-    if ident.role == "worker":
-        raise _error(2, "workers can't start workers")
+    if ident.role != "supervisor":   # a worker, or no fleet identity at all (Grok's hooks)
+        raise _error(2, "workers can't start workers" if ident.role == "worker" else NO_IDENTITY)
     if not brief_text or not brief_text.strip():
         raise _error(2, "the brief is empty")
     workdir = Path(cwd or os.getcwd()).resolve()
