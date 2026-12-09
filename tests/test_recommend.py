@@ -23,7 +23,8 @@ def prov(adapter="codex", model="m1", access="subscription", **kw):
 def snap(harness, models=(), mcp=(), tools=(), skills=(), **kw):
     return {"harness": harness, "models": [m if isinstance(m, dict) else {"id": m} for m in models],
             "mcp_servers": [{"name": n} for n in mcp], "tools": list(tools),
-            "skills": [{"name": n} for n in skills], "sources": [], "errors": [], **kw}
+            "skills": [{"name": n} for n in skills],
+            "sources": [{"field": "tools", "command": "stub"}], "errors": [], **kw}
 
 
 def row(provider, model, outcome, task_type="implement", **kw):
@@ -356,3 +357,47 @@ def test_text_is_never_parsed_for_needs(tmp_path, isolated_env):
                  "--text", "needs mcp:supabase and context:9999999", "--json", env=env, cwd=tmp_path)
     out = json.loads(r.stdout)
     assert all(c["gaps"] == [] for c in out["candidates"])
+
+
+# ---- non-native adapters: snapshot per provider name -------------------------------
+
+def test_failed_or_empty_snapshot_is_not_inspected():
+    r = reg(codex=prov("codex", "m1"), grok=prov("grok", "grok-4.5"))
+    snaps = {**SNAPS, "codex": snap("codex", ["m1"], mcp=["supabase"], errors=["boom"]),
+             "grok": {**snap("grok", ["grok-4.5"], mcp=["supabase"]), "sources": []}}
+    cs = gather(r, snaps, [], task_type="implement", needs=parse_needs("mcp:supabase"))
+    for p in ("codex", "grok"):
+        c = find(cs, p)
+        assert c.gaps == ["mcp:supabase"] and any("not inspected" in n for n in c.notes)
+
+
+def test_two_opencode_providers_get_their_own_registry_snapshot(tmp_path, isolated_env, monkeypatch):
+    from fleetlib import inspectors
+    monkeypatch.setattr(inspectors, "_cli", lambda name: (None, f"{name} not installed"))
+    registry = reg(ocgpt=prov("opencode", "openai/gpt-x"), ocglm=prov("opencode", "zai/glm-x"))
+    seen = []
+    real = inspectors.inspect
+
+    def spy(h, **kw):
+        seen.append(h)
+        return real(h, **kw)
+    monkeypatch.setattr(inspectors, "inspect", spy)
+    home = isolated_env["HOME"]
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+    ranked = recommend.recommend("implement", parse_needs("mcp:supabase"), None, registry, [], tmp_path)
+    assert "opencode" not in seen and {"ocgpt", "ocglm"} <= set(seen)
+    for name, model in (("ocgpt", "openai/gpt-x"), ("ocglm", "zai/glm-x")):
+        c = find(ranked, name)
+        assert c.model == model                              # from its own registry entry
+        assert c.gaps == ["mcp:supabase"]
+        assert any("not inspected" in n for n in c.notes)
+
+
+def test_providers_on_one_native_adapter_inspect_once(tmp_path, monkeypatch):
+    from fleetlib import inspectors
+    seen = []
+    monkeypatch.setattr(inspectors, "inspect", lambda h, **kw: seen.append(h) or SNAPS.get(h, snap(h)))
+    registry = reg(a=prov("codex", "m1"), b=prov("codex", "m1"))
+    recommend.recommend("implement", [], None, registry, [], tmp_path)
+    assert sorted(seen) == ["claude", "codex"]

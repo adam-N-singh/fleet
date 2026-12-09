@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 NEED_KINDS = ("mcp", "tool", "skill", "model", "context")
+NATIVE_HARNESSES = ("codex", "grok", "claude")
 WEEK = 7 * 86400  # the window `ledger.py usage` pacing uses
 MIN_N = 3         # below this a record is thin and counts as a neutral 0.5
 AVAILABILITY_ORDER = {"available": 0, "soft-capped": 1, "busy": 2, "cooldown": 3}
@@ -93,12 +94,26 @@ def _model_context(snap: dict | None, model: str, entry: dict) -> int | None:
     return int(cw) if _num(cw) else None
 
 
+def _inspected(snap: dict | None) -> bool:
+    """A real inspection: no errors and at least one non-shallow source. An
+    empty, failed or registry-only snapshot cannot confirm any capability."""
+    if not snap or snap.get("errors"):
+        return False
+    return any(isinstance(s, dict) and not s.get("shallow") for s in snap.get("sources") or [])
+
+
+def snapshot_key(provider: str, adapter: str) -> str:
+    """Native harnesses (codex, grok, claude) are inspected once per adapter;
+    every other adapter only has a registry entry, which inspect finds by the
+    provider's own name."""
+    return adapter if adapter in NATIVE_HARNESSES else provider
+
+
 def _gaps_and_notes(needs: list[tuple[str, str]], snap: dict | None, model: str,
                     entry: dict) -> tuple[list[str], list[str]]:
     gaps: list[str] = []
     notes: list[str] = []
-    shallow = any(isinstance(s, dict) and s.get("shallow") for s in (snap or {}).get("sources") or [])
-    inspected = snap is not None and not shallow
+    inspected = _inspected(snap)
     flagged = False
     for kind, value in needs:
         need = f"{kind}:{value}"
@@ -108,7 +123,7 @@ def _gaps_and_notes(needs: list[tuple[str, str]], snap: dict | None, model: str,
                 gaps.append(need)  # cannot be confirmed: treat as a gap, and say why
                 if not flagged:
                     notes.append("capabilities not inspected "
-                                 + ("(no snapshot)" if snap is None else "(registry-only snapshot)")
+                                 + ("(no snapshot)" if not snap else "(registry-only or failed inspection)")
                                  + "; mcp/tool/skill needs are unconfirmed")
                     flagged = True
             elif not _has(_names((snap or {}).get(field)), value):
@@ -226,7 +241,7 @@ def gather(registry: dict, snapshots: dict[str, dict], rows: list[dict], *, task
         if not isinstance(entry, dict) or entry.get("enabled") is not True:
             continue
         harness = str(entry.get("adapter") or name)
-        snap = snapshots.get(harness)
+        snap = snapshots.get(snapshot_key(name, harness))
         models: list[str] = []
         default = str(entry.get("default_model") or (snap or {}).get("default_model") or "")
         models.append(default)
@@ -325,9 +340,9 @@ def recommend(task_type: str, needs: list[tuple[str, str]], text: str | None, re
     snaps: dict[str, dict] = {}
     for name, entry in (registry.get("providers") or {}).items():
         if isinstance(entry, dict) and entry.get("enabled") is True:
-            h = str(entry.get("adapter") or name)
-            if h not in snaps:
-                snaps[h] = inspectors.inspect(h, registry=registry)
+            key = snapshot_key(name, str(entry.get("adapter") or name))
+            if key not in snaps:  # two providers on one native adapter share one inspection
+                snaps[key] = inspectors.inspect(key, registry=registry)
     snaps["claude"] = snaps.get("claude") or inspectors.inspect("claude", registry=registry)
     return rank(gather(registry, snaps, rows, task_type=task_type, needs=needs,
                        runs=runs_dir(cwd)))
