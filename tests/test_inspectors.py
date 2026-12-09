@@ -1,0 +1,287 @@
+"""fleetlib.inspectors: normalizers fed recorded CLI output, cache, failures, CLI."""
+import json
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from conftest import run_tool
+from fleetlib import inspectors, paths
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+STUBS = Path(__file__).resolve().parent / "stubs"
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def fixture(rel):
+    return json.loads((FIX / rel).read_text(encoding="utf-8"))
+
+
+def stub_env(**extra):
+    env = {
+        "FLEET_CLI_CODEX": json.dumps([sys.executable, str(STUBS / "fake_codex_app.py")]),
+        "FLEET_CLI_GROK": json.dumps([sys.executable, str(STUBS / "fake_acp_agent.py")]),
+        "FLEET_CLI_CLAUDE": json.dumps([sys.executable, str(STUBS / "fake_claude.py")]),
+    }
+    env.update(extra)
+    return env
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    h = tmp_path / "home"
+    h.mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))
+    monkeypatch.setenv("FLEET_PROVIDERS", "")
+    monkeypatch.chdir(tmp_path)
+    return h
+
+
+@pytest.fixture
+def stubs(monkeypatch):
+    for k, v in stub_env().items():
+        monkeypatch.setenv(k, v)
+
+
+def codex_responses():
+    names = ["model_list", "config_read", "account_read", "rate_limits", "skills_list",
+             "mcp_status", "plugin_list", "hooks_list"]
+    return {n: fixture(f"codex_app/{n}.json") for n in names}
+
+
+# ---- normalizers -------------------------------------------------------------
+
+def test_normalize_codex_from_fixtures():
+    snap = inspectors.normalize_codex(codex_responses(), "0.165.0")
+    assert tuple(snap) == inspectors.SNAPSHOT_KEYS
+    listed = fixture("codex_app/model_list.json")["result"]["data"]
+    assert snap["models"]
+    assert [m["id"] for m in snap["models"]] == [m["id"] for m in listed if not m["hidden"]]
+    for m, src in zip(snap["models"], listed):
+        assert m["efforts"] == [e["reasoningEffort"] for e in src["supportedReasoningEfforts"]]
+        assert m["default_effort"] == src["defaultReasoningEffort"]
+        assert set(m) == {"id", "name", "family", "efforts", "default_effort", "context_window", "notes"}
+    # config/read names a model, so it (not the isDefault one) is the default
+    assert snap["default_model"] == "gpt-6.2-sol"
+    assert snap["default_effort"] == "high"
+    servers = {s["name"] for s in fixture("codex_app/mcp_status.json")["result"]["data"]}
+    assert {s["name"] for s in snap["mcp_servers"]} == servers
+    assert snap["quota"]["primary"]["used_percent"] == 4
+    assert snap["quota"]["secondary"]["window_minutes"] == 10080
+    assert snap["auth"] == {"logged_in": True, "method": "chatgpt", "plan": "plus"}
+    assert inspectors.count_of(snap, "skills") == 215          # skills_total, not the 5 kept
+    assert inspectors.count_of(snap, "tools") == 970 + 103 + 207 + 3 + 3 + 3 + 4 + 1
+    assert {h["event"] for h in snap["hooks"]} == {"postToolUse", "stop"}
+    assert snap["errors"] == []
+    blob = json.dumps(snap)
+    assert not EMAIL.search(blob) and "scrubbed" not in blob
+
+
+def test_normalize_codex_default_model_falls_back_to_isdefault_and_hides_hidden():
+    resp = codex_responses()
+    resp.pop("config_read")
+    res = json.loads(json.dumps(resp["model_list"]))
+    res["result"]["data"][1]["hidden"] = True
+    resp["model_list"] = res
+    snap = inspectors.normalize_codex(resp, "x")
+    assert snap["default_model"] == "gpt-6.1-terra"
+    assert snap["default_effort"] == "low"
+    assert "gpt-6.1-sol" not in [m["id"] for m in snap["models"]]
+
+
+def test_normalize_codex_missing_source_leaves_fields_empty():
+    snap = inspectors.normalize_codex({"model_list": fixture("codex_app/model_list.json")}, "x")
+    assert snap["models"] and snap["quota"] == {} and snap["skills"] == [] and snap["mcp_servers"] == []
+    assert snap["auth"]["logged_in"] is None
+
+
+def test_parse_grok_inspect_counts():
+    text = (FIX / "grok/inspect.txt").read_text(encoding="utf-8")
+    p = inspectors.parse_grok_inspect(text)
+    headers = {"skills": "Skills", "agents": "Agents", "plugins": "Plugins", "mcp_servers": "MCP Servers",
+               "lsp_servers": "LSP Servers", "hooks": "Hooks"}
+    for key, header in headers.items():
+        n = int(re.search(rf"^  {header} \((\d+)\)", text, re.M)[1])
+        assert len(p[key]) == n, key
+        assert p["declared"][key] == n
+    assert {"name": "impeccable", "source": "user"} in p["skills"]
+    assert {"name": "codex:codex-rescue", "source": "plugin:codex"} in p["agents"]
+    assert any(s["name"] == "context7" and s["transport"] == "http" and s["source"] == "plugin:context7"
+               for s in p["mcp_servers"])
+    assert any(pl["name"] == "convex" and pl["enabled"] is False for pl in p["plugins"])
+    assert any(h["matcher"] == "Edit|Write" for h in p["hooks"])
+
+
+def test_normalize_grok_models():
+    sn = fixture("grok/session_new.json")
+    snap = inspectors.normalize_grok(
+        fixture("grok/initialize.json"), sn,
+        (FIX / "grok/inspect.txt").read_text(encoding="utf-8"),
+        (FIX / "grok/models.txt").read_text(encoding="utf-8"),
+        (FIX / "grok/whoami.txt").read_text(encoding="utf-8"),
+        (FIX / "grok/usage.txt").read_text(encoding="utf-8"), "2.0.15")
+    available = sn["result"]["models"]["availableModels"]
+    assert [m["id"] for m in snap["models"]] == [m["modelId"] for m in available]
+    by_id = {m["id"]: m for m in snap["models"]}
+    assert by_id["grok-4.7"]["efforts"] == ["low", "medium", "high", "xhigh"]
+    assert by_id["grok-4.7"]["default_effort"] == "high"
+    assert by_id["grok-4.7"]["context_window"] == 256000
+    no_effort = next(m for m in available if not m["_meta"].get("supportsReasoningEffort"))
+    assert by_id[no_effort["modelId"]]["efforts"] == []
+    assert snap["default_model"] == "grok-4.7" and snap["default_effort"] == "high"
+    assert snap["auth"] == {"logged_in": True, "method": "cursor.com", "plan": "Premium"}
+    assert snap["quota"] == {"plan": "Premium", "weekly_used_percent": 25.0, "next_reset": "December 10, 16:42"}
+    assert inspectors.count_of(snap, "skills") == 266
+    assert not EMAIL.search(json.dumps(snap))
+
+
+def test_normalize_grok_without_session_uses_models_text_and_empty_rest():
+    snap = inspectors.normalize_grok(None, None, None, (FIX / "grok/models.txt").read_text(encoding="utf-8"),
+                                     None, None, "2.0.15")
+    assert "grok-4.7" in [m["id"] for m in snap["models"]]
+    assert all(m["efforts"] == [] for m in snap["models"])
+    assert snap["skills"] == [] and snap["quota"] == {} and snap["auth"]["logged_in"] is None
+
+
+def test_inspect_claude_models_from_registry_and_mcp_list(tmp_path):
+    home = tmp_path / "h"
+    (home / ".claude" / "skills" / "mine").mkdir(parents=True)
+    (home / ".claude" / "skills" / "mine" / "SKILL.md").write_text("x", encoding="utf-8")
+    (home / ".claude" / "settings.json").write_text(json.dumps({
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}]},
+        "enabledPlugins": {"fleet@some-market": True, "off@some-market": False}}), encoding="utf-8")
+    text = "Checking...\n\nplugin:context7:context7: https://x.test/mcp (HTTP) - ✓ Connected\nblender: uvx blender-mcp - ✓ Connected\n"
+    reg = {"supervisor": {"model": "claude-fable-5", "subagent_models": ["claude-haiku-5-5", "claude-fable-5"]}}
+    snap = inspectors.inspect_claude(home, text, reg)
+    assert [m["id"] for m in snap["models"]] == ["claude-fable-5", "claude-haiku-5-5"]
+    assert snap["default_model"] == "claude-fable-5"
+    assert [(s["name"], s["transport"], s["source"], s["status"]) for s in snap["mcp_servers"]] == [
+        ("plugin:context7:context7", "http", "plugin:context7", "Connected"),
+        ("blender", "stdio", "claude", "Connected")]
+    assert snap["skills"] == [{"name": "mine", "source": "user"}]
+    assert snap["hooks"] == [{"event": "PreToolUse", "matcher": "Bash", "source": "settings"}]
+    assert [(p["name"], p["enabled"]) for p in snap["plugins"]] == [("fleet", True), ("off", False)]
+    assert "https://x.test" not in json.dumps(snap)
+    assert inspectors.inspect_claude(home, "", None)["models"] == []
+
+
+def test_shallow_marks_entry_and_keeps_registry_default():
+    snap = inspectors.shallow("opencode", {"default_model": "deepseek/deepseek-chat"}, "opencode 1.4.2\n")
+    assert snap["harness"] == "opencode" and snap["version"] == "1.4.2"
+    assert snap["default_model"] == "deepseek/deepseek-chat"
+    assert [m["id"] for m in snap["models"]] == ["deepseek/deepseek-chat"]
+    assert snap["sources"][0]["shallow"] is True
+
+
+# ---- live inspect against the fakes ---------------------------------------------
+
+def test_inspect_codex_live_against_fake(home, stubs):
+    snap = inspectors.inspect("codex", refresh=True)
+    assert snap["errors"] == []
+    assert snap["version"] == "0.165.0"
+    assert len(snap["models"]) == 6 and snap["quota"]["primary"]["used_percent"] == 4
+    assert len(snap["mcp_servers"]) == 9
+
+
+def test_inspect_codex_partial_failure_lists_error_and_empties_field(home, stubs, monkeypatch):
+    monkeypatch.setenv("FAKE_CODEX_FAIL", "account/rateLimits/read")
+    snap = inspectors.inspect("codex", refresh=True)
+    assert snap["quota"] == {} and snap["models"]
+    assert any("rateLimits" in e for e in snap["errors"])
+    assert not (paths.harness_cache_dir() / "codex.json").exists()   # failures are not cached
+
+
+def test_inspect_grok_live_uses_throwaway_session_and_closes_it(home, stubs, monkeypatch, tmp_path):
+    log = tmp_path / "acp.log"
+    monkeypatch.setenv("FAKE_ACP_LOG", str(log))
+    snap = inspectors.inspect("grok", refresh=True)
+    assert snap["errors"] == []
+    assert snap["version"] == "2.0.15" and len(snap["models"]) == 56
+    reqs = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [r["method"] for r in reqs] == ["initialize", "session/new", "session/close"]
+    new = reqs[1]["params"]
+    assert new["mcpServers"] == []
+    assert Path(new["cwd"]).resolve() != tmp_path.resolve()
+    assert not Path(new["cwd"]).exists()  # temp dir removed afterwards
+
+
+# ---- cache ------------------------------------------------------------------------
+
+def _cached(harness, age_hours, **over):
+    snap = inspectors._empty(harness, "cached")
+    snap["checked_at"] = inspectors._stamp(datetime.now(timezone.utc) - timedelta(hours=age_hours))
+    snap.update(over)
+    p = paths.harness_cache_dir() / f"{harness}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(snap), encoding="utf-8")
+    return snap
+
+
+def test_inspect_cache_ttl(home, monkeypatch, stubs):
+    _cached("codex", 1)
+    # nothing may run for a fresh cache: break the CLI to prove it
+    monkeypatch.setenv("FLEET_CLI_CODEX", json.dumps([sys.executable, "-c", "raise SystemExit(9)"]))
+    assert inspectors.inspect("codex")["version"] == "cached"
+
+    _cached("codex", 25)
+    monkeypatch.setenv("FLEET_CLI_CODEX", stub_env()["FLEET_CLI_CODEX"])
+    snap = inspectors.inspect("codex")
+    assert snap["version"] == "0.165.0"
+    on_disk = json.loads((paths.harness_cache_dir() / "codex.json").read_text(encoding="utf-8"))
+    assert on_disk["version"] == "0.165.0"          # cache rewritten
+
+    _cached("codex", 1)
+    assert inspectors.inspect("codex", refresh=True)["version"] == "0.165.0"
+
+
+def test_inspect_failure_reports_error_not_raise(home, tmp_path, monkeypatch):
+    empty = tmp_path / "emptybin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.delenv("FLEET_CLI_CODEX", raising=False)
+    snap = inspectors.inspect("codex", refresh=True)
+    assert snap["errors"] and snap["models"] == [] and snap["version"] == ""
+    assert tuple(snap) == inspectors.SNAPSHOT_KEYS
+
+
+def test_inspect_unknown_harness_reports_error(home):
+    snap = inspectors.inspect("nosuch", refresh=True, registry={"providers": {}})
+    assert snap["errors"]
+
+
+def test_inspect_all_adds_shallow_for_other_registry_providers(home, stubs, monkeypatch):
+    monkeypatch.setenv("FLEET_CLI_OPENCODE", json.dumps([sys.executable, "-c", "print('opencode 1.4.2')"]))
+    reg = {"providers": {"codex": {"adapter": "codex"},
+                         "parked": {"adapter": "opencode", "default_model": "a/b"}}}
+    snaps = inspectors.inspect_all(refresh=True, registry=reg)
+    assert [s["harness"] for s in snaps] == ["codex", "grok", "claude", "parked"]
+    assert snaps[3]["default_model"] == "a/b" and snaps[3]["version"] == "1.4.2"
+    assert snaps[3]["sources"][0]["shallow"] is True and snaps[3]["errors"] == []
+
+
+# ---- CLI --------------------------------------------------------------------------
+
+def test_cli_inspect_all_json(tmp_path, isolated_env):
+    r = run_tool("fleet.py", "inspect", "--all", "--json", env={**isolated_env, **stub_env()}, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    snaps = json.loads(r.stdout)
+    assert [s["harness"] for s in snaps] == ["codex", "grok", "claude"]
+    assert all(tuple(s) == inspectors.SNAPSHOT_KEYS for s in snaps)
+    assert snaps[0]["models"] and snaps[1]["models"] and snaps[2]["mcp_servers"]
+    assert not EMAIL.search(r.stdout)
+
+
+def test_cli_inspect_human_output_lists_models_and_efforts(tmp_path, isolated_env):
+    r = run_tool("fleet.py", "inspect", "codex", env={**isolated_env, **stub_env()}, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "== codex 0.165.0" in r.stdout
+    assert "gpt-6.1-terra: low, medium, high, xhigh, max, ultra [default low]" in r.stdout
+    assert "skills: 215" in r.stdout and "MCP servers: 9" in r.stdout and "login: logged in (chatgpt, plus)" in r.stdout
+
+
+def test_cli_inspect_requires_a_target(tmp_path, isolated_env):
+    r = run_tool("fleet.py", "inspect", env={**isolated_env, **stub_env()}, cwd=tmp_path)
+    assert r.returncode != 0
