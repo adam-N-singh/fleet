@@ -11,6 +11,7 @@ import struct
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 MAX_HEADER_LINES = 100
+MAX_FRAME_BYTES = 1 << 30
 
 
 def new_key() -> str:
@@ -105,6 +106,8 @@ def read_frame(reader) -> tuple[bool, int, bytes] | None:
         n = struct.unpack("!H", read_exact_or_eof(reader, 2))[0]
     elif n == 127:
         n = struct.unpack("!Q", read_exact_or_eof(reader, 8))[0]
+    if n > MAX_FRAME_BYTES:
+        raise ValueError(f"websocket frame too large ({n} bytes)")
     key = read_exact_or_eof(reader, 4) if masked else None
     payload = read_exact_or_eof(reader, n) if n else b""
     if key and n:

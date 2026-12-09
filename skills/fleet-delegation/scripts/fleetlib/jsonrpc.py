@@ -202,9 +202,12 @@ class JsonRpcPeer:
     def _read_loop(self) -> None:
         try:
             for raw in self._messages():
-                self._dispatch(raw)
-        except (OSError, ValueError, EOFError) as e:
-            self._note(f"reader stopped: {e}")
+                try:
+                    self._dispatch(raw)
+                except Exception as e:  # one bad message must not end the stream
+                    self._note(f"dropped malformed message: {e!r}")
+        except Exception as e:  # unusable stream (EOF mid-frame, absurd length, ...)
+            self._note(f"reader stopped: {e!r}")
         finally:
             self._shutdown()
 
@@ -241,13 +244,19 @@ class JsonRpcPeer:
         if slot is None:
             self._note(f"response for unknown id {mid!r}")
             return
-        if "error" in msg and msg["error"] is not None:
-            err = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
-            slot.error = RpcError(int(err.get("code", INTERNAL_ERROR)),
-                                  str(err.get("message", "")), err.get("data"))
-        else:
-            slot.result = msg.get("result")
-        slot.event.set()
+        try:
+            if "error" in msg and msg["error"] is not None:
+                err = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
+                code = err.get("code")
+                if isinstance(code, bool) or not isinstance(code, int):
+                    code = INTERNAL_ERROR
+                slot.error = RpcError(code, str(err.get("message", "")), err.get("data"))
+            else:
+                slot.result = msg.get("result")
+        except Exception as e:
+            slot.error = RpcError(INTERNAL_ERROR, f"malformed response: {e!r}")
+        finally:
+            slot.event.set()
 
     def _serve_request(self, mid: Any, method: str, params: Any) -> None:
         try:

@@ -167,6 +167,8 @@ def main():
             resp = t.recv()
             result = resp.get("result", {"error": resp.get("error")}) if resp else None
             t.send({"jsonrpc": "2.0", "id": mid, "result": result})
+        elif method == "bad_error":
+            t.send({"jsonrpc": "2.0", "id": mid, "error": {"code": None, "message": "x"}})
         elif method == "hang":
             continue
         elif method == "noise":

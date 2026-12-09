@@ -118,6 +118,34 @@ def test_non_json_lines_go_to_log(make):
     assert any("not json" in l for l in h.peer.log)
 
 
+def test_malformed_error_code_does_not_kill_reader(make, monkeypatch):
+    crashes = []
+    monkeypatch.setattr(threading, "excepthook", lambda a: crashes.append(a))
+    h = _lines(make)
+    t0 = time.time()
+    with pytest.raises(RpcError) as ei:
+        h.peer.request("bad_error", timeout=10)
+    assert time.time() - t0 < 2
+    assert ei.value.code == -32603
+    assert h.peer.request("echo", {"a": 2}, timeout=10) == {"a": 2}
+    assert not h.peer.closed
+    assert crashes == []
+
+
+def test_absurd_frame_length_shuts_down_and_fails_pending():
+    import io
+    import struct
+    from fleetlib.jsonrpc import JsonRpcPeer
+    frame = struct.pack("!BBQ", 0x81, 127, (1 << 63) - 1)
+    peer = JsonRpcPeer(io.BytesIO(frame), io.BytesIO(), lambda m, p: None, framing="websocket")
+    peer._started = True  # skip handshake; exercise the reader only
+    slot = jsonrpc._Pending()
+    peer._pending[1] = slot
+    peer._read_loop()
+    assert peer.closed
+    assert slot.event.is_set() and slot.error.code == -32099
+
+
 # --- websocket ------------------------------------------------------------
 
 def test_websocket_roundtrip(make):
