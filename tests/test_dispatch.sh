@@ -265,10 +265,16 @@ OUT="$(FLEET_PROVIDERS="$ONESHOT_REG" dispatch --provider lcodex --brief "$BRIEF
 expect_rc "$RC" 5 "one-shot dispatch is BUSY while a live worker is RUNNING (max_workers 1)"
 expect_contains "$OUT" "BUSY lcodex: 1 workers running" "BUSY counts the live worker"
 
+OUT="$(FLEET_POLL_INTERVAL=1 status --wait "$LTID" --timeout 2)"
+expect_contains "$OUT" "WAIT_TIMEOUT" "--wait keeps waiting while the live worker is RUNNING"
+
 live_ctl "$REPO/.fleet-runs/$LTID" interrupt
 wait_live_status "$LTID" IDLE || fail "live worker never IDLE after interrupt"
 OUT="$(status "$LTID")"
 expect_contains "$OUT" "STATUS IDLE" "interrupted live worker is IDLE"
+OUT="$(FLEET_POLL_INTERVAL=1 status --wait "$LTID" --timeout 20)"
+expect_contains "$OUT" "STATUS IDLE" "--wait returns for an IDLE live worker"
+expect_not_contains "$OUT" "WAIT_TIMEOUT" "--wait does not time out on an IDLE live worker"
 
 OUT="$(FLEET_PROVIDERS="$ONESHOT_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
 expect_rc "$RC" 0 "one-shot dispatch is not BUSY when the live worker is IDLE"

@@ -63,7 +63,10 @@ def cmd_start(args):
         return e.code
     for w in res["warnings"]:
         print(f"WARN {w}")
-    if res["status"] in TERMINAL:  # it failed at once: show why, as fleet-dispatch.sh does
+    if res["status"] in TERMINAL and res["session"] == "pending":
+        # it failed before it had a session: show why (the cascade signal),
+        # as fleet-dispatch.sh does. Once a session exists the worker was
+        # dispatched, and a failure after that is for fleet-status to report.
         print(format_status(res["task_dir"]))
     else:
         print(format_dispatched(res))

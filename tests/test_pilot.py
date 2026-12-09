@@ -108,7 +108,7 @@ class Live:
             argv += ["--brief-text", brief]
         r = subprocess.run(argv + list(args), cwd=self.repo, env=e, capture_output=True, text=True,
                            encoding="utf-8", timeout=90)
-        m = re.search(r"^TASK_ID (\S+)$", r.stdout, re.M)
+        m = re.search(r"^TASK(?:_ID)? (\S+)$", r.stdout, re.M)   # DISPATCHED, or a status block
         if m:
             self.task_dirs.append(self.runs / m.group(1))
         return r
@@ -336,9 +336,11 @@ def test_user_turn_holds_supervisor_messages_until_quiet(live):
     assert "codex-1" in user_msg.body and user_msg.task == td.name
     m = live.post("codex-1", "after the user")
     assert wait_until(lambda: [e for e in live.events(td, "held") if e["data"].get("id") == m.id], 5)
-    notices = [s for s in live.sup_inbox(kind="system") if "held" in s.body and "codex-1" in s.body]
-    assert len(notices) == 1
+    def notices():   # posted just after the held event is logged
+        return [s for s in live.sup_inbox(kind="system") if "held" in s.body and "codex-1" in s.body]
+    assert wait_until(notices, 5)
     assert wait_until(lambda: len(live.codex("turn/start")) == 2, 10)
+    assert len(notices()) == 1   # once per quiet period, however many ticks it was held
     assert live.codex_inputs("turn/start")[1] == format_injection(m)
     held_at = next(e["ts"] for e in live.events(td, "held") if e["data"].get("id") == m.id)
     done_at = next(e["ts"] for e in live.events(td, "delivered") if e["data"].get("id") == m.id)
@@ -378,6 +380,18 @@ def test_worker_crash_marks_incomplete_and_notifies(live):
     assert st.status == "INCOMPLETE" and st.pilot_exit_reason
     notes = [s for s in live.sup_inbox(kind="system") if "codex-1" in s.body]
     assert notes and notes[-1].task == td.name
+
+
+def test_failure_before_a_session_prints_status_not_dispatched(live):
+    live.script({"turns": [{}]})
+    r = live.start(env={"FAKE_CODEX_FAIL": "thread/start"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "DISPATCHED" not in r.stdout
+    assert re.search(r"^STATUS (FAILED|INCOMPLETE)$", r.stdout, re.M), r.stdout
+    assert re.search(r"^TASK \S+-codex-1$", r.stdout, re.M)
+    td = live.task_dirs[-1]
+    assert live.pilot_gone(td, 5)
+    assert live.state(td).session_id in (None, "")
 
 
 def test_rate_error_writes_cooldown_and_status(live):
@@ -428,6 +442,30 @@ def test_idle_workers_dont_count_toward_cap(live):
     live.control(td2, "interrupt")
     live.wait_status(td2, "IDLE")
     assert running_counts(live.runs) == (0, {})
+
+
+def test_wake_queued_at_cap_until_a_slot_frees(live):
+    reg = json.loads(json.dumps(REGISTRY))
+    reg["providers"]["codex"]["max_workers"] = 1
+    live.registry(reg)
+    live.script({"turns": [{}]})
+    td1, _ = live.started()
+    live.wait_status(td1, "IDLE")
+    hold = live.script({"turns": [{"fixture": "turn_interrupt.jsonl"}]})
+    td2, _ = live.started(env={"FAKE_CODEX_SCRIPT": hold})
+    live.wait_status(td2, "RUNNING")
+    m = live.post("codex-1", "when you can")
+    assert wait_until(lambda: live.state(td1).wake_queued)
+    time.sleep(0.5)   # several ticks: still queued, one notice, no turn
+    notices = [s for s in live.sup_inbox(kind="system") if "wake queued: at cap" in s.body]
+    assert len(notices) == 1 and "codex-1" in notices[0].body
+    assert format_injection(m) not in live.codex_inputs("turn/start")
+    assert [x.id for x in live.bus.fetch("codex-1")] == [m.id]     # not acked while queued
+    live.control(td2, "interrupt")
+    assert wait_until(lambda: format_injection(m) in live.codex_inputs("turn/start"))
+    live.wait_status(td1, "IDLE")
+    assert not live.state(td1).wake_queued
+    assert live.bus.fetch("codex-1") == []
 
 
 def test_full_lifecycle(live):

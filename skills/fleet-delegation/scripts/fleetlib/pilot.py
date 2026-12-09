@@ -244,8 +244,10 @@ def start_live(ident: Identity, *, provider: str, brief_text: str, model: str | 
     """Start a live worker; returns the DISPATCHED fields as lower-case keys
     (task_id, provider, name, model, model_source, effort, effort_source,
     session, mode, watch, log, check) plus task_dir, adapter, status (its
-    effective status after the wait; a terminal one means it failed at once)
-    and warnings (WARN lines to show).
+    effective status after the wait; terminal with session "pending" means it
+    failed before it had a session) and warnings (WARN lines to show). The wait
+    ends at the session id, so a worker that fails right after it still counts
+    as dispatched.
 
     Refusals raise StartRefused (exit code + the exact lines to print); see
     there. Model and effort are validated against the harness's inspect
@@ -844,8 +846,9 @@ class Pilot:
                       acked=m.id in acked)
             if action == "start_turn" and self.bus.held(self.name):
                 self.bus.release(self.name)   # held peer messages can now steer the woken turn
-        if not wake_waiting:
-            st.wake_queued = False
+        else:   # every message was decided: a wake still queued is one still waiting
+            if not wake_waiting:
+                st.wake_queued = False
 
 
 def run_pilot(task_dir: Path) -> int:

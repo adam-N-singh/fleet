@@ -65,7 +65,7 @@ report_task() {
   fi
 
   if [[ -f "$task_dir/state.json" ]]; then  # a live worker
-    ${PY} "$SCRIPT_DIR/fleet.py" status --task-dir "$task_dir" | tail -n +2
+    ${PY} "$SCRIPT_DIR/fleet.py" status --task-dir "$task_dir" | tail -n +2 | tr -d '\r'
     return 0
   fi
 
