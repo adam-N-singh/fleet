@@ -1,0 +1,931 @@
+{
+  "method": "plugin/list",
+  "params": {
+    "cwds": [
+      "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+    ],
+    "marketplaceKinds": [
+      "local"
+    ]
+  },
+  "result": {
+    "marketplaces": [
+      {
+        "name": "openai-primary-runtime",
+        "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\.agents\\plugins\\marketplace.json",
+        "interface": null,
+        "plugins": [
+          {
+            "id": "documents@openai-primary-runtime",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1123.11515",
+            "name": "documents",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\documents"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_USE",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Documents",
+              "shortDescription": "Create and edit documents",
+              "longDescription": "Create, edit, inspect, render, verify, and export DOCX document artifacts locally. Use Documents when the durable output or target is a document, doc, docs, Word file, Google Doc, Google Docs document, memo, report, or writing artifact.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/terms-of-use/",
+              "defaultPrompt": [
+                "Draft a project memo as a document",
+                "Create a document from this outline",
+                "Write a polished doc for this plan"
+              ],
+              "brandColor": "#2563EB",
+              "composerIcon": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\documents\\assets\\icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\documents\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "doc",
+              "docs",
+              "document",
+              "documents",
+              "word",
+              "google docs",
+              "google doc",
+              "memo",
+              "write",
+              "writing",
+              "docx",
+              "artifacts"
+            ]
+          },
+          {
+            "id": "pdf@openai-primary-runtime",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1123.11515",
+            "name": "pdf",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\pdf"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_USE",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "PDF",
+              "shortDescription": "Read, create, and verify PDFs",
+              "longDescription": "Read, create, inspect, render, verify, and extract content from PDF files locally. Use PDF when the durable output or target is a PDF file and visual layout fidelity matters.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/terms-of-use/",
+              "defaultPrompt": [
+                "Review this PDF and verify its layout",
+                "Create a polished PDF from this content",
+                "Extract tables and text from this PDF"
+              ],
+              "brandColor": "#DC2626",
+              "composerIcon": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\pdf\\assets\\icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\pdf\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "pdf",
+              "pdfs",
+              "document",
+              "documents",
+              "report",
+              "render",
+              "review",
+              "extract",
+              "extraction",
+              "pypdf",
+              "pdfplumber",
+              "reportlab"
+            ]
+          },
+          {
+            "id": "spreadsheets@openai-primary-runtime",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1123.11515",
+            "name": "spreadsheets",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\spreadsheets"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_USE",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Spreadsheets",
+              "shortDescription": "Create and edit spreadsheets",
+              "longDescription": "Create, edit, inspect, render, verify, and export XLSX, CSV, and TSV spreadsheets locally, including local XLSX authoring for native Google Sheets handoff. Use Spreadsheets when the durable output or target is a spreadsheet, workbook, sheet, Google Sheet, or CSV file. Use Excel Live Control for working on a spreadsheet open in Microsoft Excel app, through the ChatGPT add-in.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/terms-of-use/",
+              "defaultPrompt": [
+                "Create a spreadsheet to analyze this company's financials",
+                "Create a corporate expense report template for my company",
+                "Take this bank statement CSV and create a full spreadsheet to analyze my transactions"
+              ],
+              "brandColor": "#107C41",
+              "composerIcon": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\spreadsheets\\assets\\icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\spreadsheets\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "sheet",
+              "sheets",
+              "google sheet",
+              "google sheets",
+              "spreadsheet",
+              "spreadsheets",
+              "excel",
+              "microsoft excel",
+              "excel add-in",
+              "chatgpt add-in for excel",
+              "open workbook",
+              "connected excel session",
+              "csv",
+              "xlsx",
+              "xls",
+              "workbook"
+            ]
+          },
+          {
+            "id": "presentations@openai-primary-runtime",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1123.11515",
+            "name": "presentations",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\presentations"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_USE",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Presentations",
+              "shortDescription": "Create and edit presentations",
+              "longDescription": "Create, edit, inspect, and verify connected Spaces presentations, with local PPTX authoring and native Google Slides handoff guidance. Render and inspect live presentations through their session or connector; export files when requested. Use Presentations when the durable output or target is a deck, slidedeck, presentation deck, slide deck, slides, PowerPoint, Google Slides, presentation, speaker notes, or visual deck repair.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/terms-of-use/",
+              "defaultPrompt": [
+                "Create a slide deck about the solar system",
+                "Research this company's latest earnings and create a slide deck on the company's financial performance",
+                "Create a visually stunning slide deck about the latest AI trends"
+              ],
+              "brandColor": "#C43E1C",
+              "composerIcon": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\presentations\\assets\\icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\presentations\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "slides",
+              "slide",
+              "deck",
+              "slidedeck",
+              "presentation",
+              "presentations",
+              "google slides",
+              "powerpoint",
+              "ppt",
+              "pptx"
+            ]
+          },
+          {
+            "id": "template-creator@openai-primary-runtime",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1123.11515",
+            "name": "template-creator",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\template-creator"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_USE",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Template Creator",
+              "shortDescription": "Create or update reusable templates from reference content",
+              "longDescription": "Use Template Creator to create reusable templates from documents, spreadsheets, presentations, Google Docs, Slides, and Sheets links, ImageGen or Product Design images, emails, Slack messages, and Site projects. Template Creator preserves the structure, voice, layout, and style of your reference so you can quickly create new versions whenever you need them.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/row-privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/row-terms-of-use/",
+              "defaultPrompt": [
+                "Create a reusable template from a document, presentation, spreadsheet, Google Workspace link, or Site project",
+                "Turn this ImageGen or Product Design image into a reusable template",
+                "Save this email or Slack message as a reusable text template"
+              ],
+              "brandColor": "#10A37F",
+              "composerIcon": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\template-creator\\assets\\composerIcon.svg",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.cache\\codex-runtimes\\codex-primary-runtime\\plugins\\openai-primary-runtime\\plugins\\template-creator\\assets\\logo.svg",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "artifact",
+              "template",
+              "document",
+              "presentation",
+              "spreadsheet",
+              "google drive",
+              "google docs",
+              "google slides",
+              "google sheets",
+              "image",
+              "imagegen",
+              "product design",
+              "email",
+              "slack",
+              "sites"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "openai-bundled",
+        "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\.agents\\plugins\\marketplace.json",
+        "interface": {
+          "displayName": "OpenAI Bundled"
+        },
+        "plugins": [
+          {
+            "id": "codex-app-tools@openai-bundled",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1201.41126",
+            "name": "codex-app-tools",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\codex-app-tools"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": null,
+              "shortDescription": null,
+              "longDescription": null,
+              "developerName": null,
+              "category": "Developer Tools",
+              "capabilities": [],
+              "websiteUrl": null,
+              "privacyPolicyUrl": null,
+              "termsOfServiceUrl": null,
+              "defaultPrompt": null,
+              "brandColor": null,
+              "composerIcon": null,
+              "composerIconUrl": null,
+              "logo": null,
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": []
+          },
+          {
+            "id": "browser@openai-bundled",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1201.41126",
+            "name": "browser",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\browser"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Browser",
+              "shortDescription": "Control the in-app browser",
+              "longDescription": "Browser lets ChatGPT open and control the in-app browser, mainly for local development pages and files. Use it to navigate, inspect, click, type, and take screenshots while testing pages inside ChatGPT.",
+              "developerName": "OpenAI",
+              "category": "Engineering",
+              "capabilities": [
+                "Interactive",
+                "Read",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/row-privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/row-terms-of-use/",
+              "defaultPrompt": [
+                "Test my checkout flow on localhost"
+              ],
+              "brandColor": "#013B7B",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\browser\\assets\\composer-icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\browser\\assets\\browser.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "browser",
+              "automation",
+              "chrome",
+              "iab",
+              "node-repl",
+              "browser-client"
+            ]
+          },
+          {
+            "id": "unified-computer-use@openai-bundled",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1201.41126",
+            "name": "unified-computer-use",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\unified-computer-use"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": null,
+              "shortDescription": null,
+              "longDescription": null,
+              "developerName": null,
+              "category": "Engineering",
+              "capabilities": [],
+              "websiteUrl": null,
+              "privacyPolicyUrl": null,
+              "termsOfServiceUrl": null,
+              "defaultPrompt": null,
+              "brandColor": null,
+              "composerIcon": null,
+              "composerIconUrl": null,
+              "logo": null,
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": []
+          },
+          {
+            "id": "chrome@openai-bundled",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1201.41126",
+            "name": "chrome",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\chrome"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Chrome",
+              "shortDescription": "Control Chrome with ChatGPT",
+              "longDescription": "Chrome lets ChatGPT use your Chrome browser for tasks that need your existing browser state, including open tabs, page content, and websites you're already signed into. It can navigate, view, click, type, and take screenshots while working. You stay in control: ChatGPT asks before interacting with new sites, you can stop actions at any time, and you can manage or remove Chrome access in settings. Browser content may include sensitive information from logged-in sites. Browser data from using this plugin may be used for training, subject to your OpenAI account data controls.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Read"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/row-privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/row-terms-of-use/",
+              "defaultPrompt": [
+                "file my expenses for me",
+                "review my messages on social media",
+                "put in a PTO request in Workday"
+              ],
+              "brandColor": "#10A37F",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\chrome\\assets\\google-chrome-composer.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\chrome\\assets\\google-chrome.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "browser",
+              "chrome"
+            ]
+          },
+          {
+            "id": "computer-use@openai-bundled",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "26.1201.41126",
+            "name": "computer-use",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\computer-use"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Computer Use",
+              "shortDescription": "Control Windows apps",
+              "longDescription": "Windows Computer Use lets ChatGPT use any app on your computer, including your web browsers and files you allow it to access. It may take screenshots or page content while working. You stay in control: you choose which apps to allow ChatGPT to access, you can stop actions at any time, and control whether we use screenshots for training.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Read",
+                "Write"
+              ],
+              "websiteUrl": "https://openai.com/",
+              "privacyPolicyUrl": "https://openai.com/policies/row-privacy-policy/",
+              "termsOfServiceUrl": "https://openai.com/policies/row-terms-of-use/",
+              "defaultPrompt": [
+                "Play a playlist to help me lock in",
+                "Build and run the project I already have open in Visual Studio",
+                "Open Notepad and turn these bullets into a clean draft"
+              ],
+              "brandColor": "#2563EB",
+              "composerIcon": null,
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\bundled-marketplaces\\openai-bundled\\plugins\\computer-use\\assets\\app-icon.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "computer-use",
+              "desktop-control",
+              "windows",
+              "automation",
+              "node-repl",
+              "accessibility"
+            ]
+          }
+        ],
+        "plugins_total": 7
+      },
+      {
+        "name": "openai-curated",
+        "path": "<HOME>\\.codex\\.tmp\\plugins\\.agents\\plugins\\marketplace.json",
+        "interface": {
+          "displayName": "Codex official"
+        },
+        "plugins": [
+          {
+            "id": "linear@openai-curated",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "5.0.1",
+            "name": "linear",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\linear"
+            },
+            "installed": true,
+            "installedAt": null,
+            "enabled": true,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Linear",
+              "shortDescription": "Plan and build products",
+              "longDescription": "Manage issues, projects, and team workflows in Linear from Codex.",
+              "developerName": "Linear Orbit, Inc",
+              "category": "Productivity",
+              "capabilities": [],
+              "websiteUrl": "https://linear.app/",
+              "privacyPolicyUrl": "https://linear.app/privacy",
+              "termsOfServiceUrl": "https://linear.app/terms",
+              "defaultPrompt": [
+                "Triage or update relevant issues for this task with clear next actions"
+              ],
+              "brandColor": "#5E6AD2",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\linear\\assets\\composer-icon.svg",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\linear\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": []
+          },
+          {
+            "id": "atlassian-rovo@openai-curated",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "1.0.6",
+            "name": "atlassian-rovo",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\atlassian-rovo"
+            },
+            "installed": false,
+            "installedAt": null,
+            "enabled": false,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Atlassian Rovo",
+              "shortDescription": "Manage Jira and Confluence",
+              "longDescription": "Manage Jira and Confluence fast",
+              "developerName": "Atlassian",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://www.atlassian.com",
+              "privacyPolicyUrl": "https://www.atlassian.com/legal/privacy-policy",
+              "termsOfServiceUrl": "https://www.atlassian.com/legal/cloud-terms-of-service",
+              "defaultPrompt": [
+                "Create Jira tasks in project Vita MVP"
+              ],
+              "brandColor": "#0052CC",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\atlassian-rovo\\assets\\app-icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\atlassian-rovo\\assets\\logo.png",
+              "logoDark": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\atlassian-rovo\\assets\\logo-dark.png",
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "atlassian",
+              "rovo",
+              "jira",
+              "confluence",
+              "issue tracking",
+              "project management",
+              "knowledge base"
+            ]
+          },
+          {
+            "id": "google-calendar@openai-curated",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "1.2.6",
+            "name": "google-calendar",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\google-calendar"
+            },
+            "installed": false,
+            "installedAt": null,
+            "enabled": false,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Google Calendar",
+              "shortDescription": "Manage Google Calendar events",
+              "longDescription": "Use Google Calendar to summarize a day, check availability, list calendars, and create, update, or delete events directly from task prompts.",
+              "developerName": "OpenAI",
+              "category": "Productivity",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://workspace.google.com/products/calendar/",
+              "privacyPolicyUrl": "https://policies.google.com/privacy",
+              "termsOfServiceUrl": "https://policies.google.com/terms",
+              "defaultPrompt": [
+                "Summarize my calendar, compare availability, prep meetings, or draft event details"
+              ],
+              "brandColor": "#4285F4",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\google-calendar\\assets\\icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\google-calendar\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "google-calendar",
+              "google",
+              "google workspace",
+              "calendar",
+              "events",
+              "meetings",
+              "availability",
+              "agenda",
+              "daily-brief",
+              "scheduling",
+              "productivity"
+            ]
+          },
+          {
+            "id": "gmail@openai-curated",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "0.1.9",
+            "name": "gmail",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\gmail"
+            },
+            "installed": false,
+            "installedAt": null,
+            "enabled": false,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Gmail",
+              "shortDescription": "Read and manage Gmail",
+              "longDescription": "Use Gmail to summarize inbox activity, draft replies, and organize email threads through the connected Gmail app.",
+              "developerName": "OpenAI",
+              "category": "Communication",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://workspace.google.com/products/gmail/",
+              "privacyPolicyUrl": "https://policies.google.com/privacy",
+              "termsOfServiceUrl": "https://policies.google.com/terms",
+              "defaultPrompt": [
+                "Summarize inbox, draft replies, or process email threads"
+              ],
+              "brandColor": "#EA4335",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\gmail\\assets\\gmail.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\gmail\\assets\\gmail.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "gmail",
+              "email",
+              "google",
+              "google workspace",
+              "mail",
+              "inbox",
+              "threads",
+              "drafts"
+            ]
+          },
+          {
+            "id": "slack@openai-curated",
+            "remotePluginId": null,
+            "version": null,
+            "localVersion": "0.1.7",
+            "name": "slack",
+            "shareContext": null,
+            "source": {
+              "type": "local",
+              "path": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\slack"
+            },
+            "installed": false,
+            "installedAt": null,
+            "enabled": false,
+            "installPolicy": "AVAILABLE",
+            "installPolicySource": null,
+            "mustShowInstallationInterstitial": null,
+            "authPolicy": "ON_INSTALL",
+            "availability": "AVAILABLE",
+            "disabledReason": null,
+            "eligiblePlanTypes": null,
+            "interface": {
+              "displayName": "Slack",
+              "shortDescription": "Read and manage Slack",
+              "longDescription": "Use Slack to summarize channels, draft messages, and organize team conversations through the connected Slack integration.",
+              "developerName": "Slack",
+              "category": "Communication",
+              "capabilities": [
+                "Interactive",
+                "Write"
+              ],
+              "websiteUrl": "https://slack.com/",
+              "privacyPolicyUrl": "https://slack.com/privacy-policy",
+              "termsOfServiceUrl": "https://slack.com/terms-of-service/user",
+              "defaultPrompt": [
+                "Summarize unread activity, draft replies, or prepare updates"
+              ],
+              "brandColor": "#611F69",
+              "composerIcon": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\slack\\assets\\composer-icon.png",
+              "composerIconUrl": null,
+              "logo": "<HOME>\\.codex\\.tmp\\plugins\\plugins\\slack\\assets\\logo.png",
+              "logoDark": null,
+              "logoUrl": null,
+              "logoUrlDark": null,
+              "screenshots": [],
+              "screenshotUrls": []
+            },
+            "keywords": [
+              "slack",
+              "salesforce",
+              "chat",
+              "collaboration",
+              "messaging",
+              "channels",
+              "threads",
+              "workplace chat"
+            ]
+          }
+        ],
+        "plugins_total": 64
+      }
+    ],
+    "marketplaceLoadErrors": [],
+    "featuredPluginIds": [
+      "teams@openai-curated-remote",
+      "outlook-calendar@openai-curated-remote",
+      "google-calendar@openai-curated-remote",
+      "atlassian-rovo@openai-curated-remote",
+      "notion@openai-curated-remote",
+      "canva@openai-curated-remote",
+      "figma@openai-curated-remote",
+      "linear@openai-curated-remote",
+      "data-analytics@openai-curated-remote",
+      "superpowers@openai-curated-remote",
+      "hubspot@openai-curated-remote",
+      "asana@openai-curated-remote",
+      "product-design@openai-curated-remote",
+      "box@openai-curated-remote",
+      "vercel@openai-curated-remote",
+      "granola@openai-curated-remote",
+      "supabase@openai-curated-remote",
+      "monday-com@openai-curated-remote",
+      "airtable@openai-curated-remote",
+      "zoom@openai-curated-remote",
+      "sales@openai-curated-remote",
+      "codex-security@openai-curated-remote",
+      "lovable@openai-curated-remote"
+    ]
+  }
+}

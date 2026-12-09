@@ -1,0 +1,73 @@
+{
+  "method": "config/read",
+  "params": {
+    "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+  },
+  "result": {
+    "config": {
+      "model": "gpt-6.2-sol",
+      "model_reasoning_effort": "high",
+      "model_provider": null,
+      "approval_policy": null,
+      "sandbox_mode": null,
+      "profile": null,
+      "mcp_servers": {
+        "blender-codex": {
+          "command": "uv",
+          "args": "<scrubbed>",
+          "env": "<scrubbed>",
+          "environment_id": "local",
+          "enabled": true,
+          "tool_timeout_sec": null
+        },
+        "rea": {
+          "command": "<HOME>\\scoop\\apps\\nodejs-lts\\current\\node.exe",
+          "args": "<scrubbed>",
+          "environment_id": "local",
+          "enabled": true,
+          "startup_timeout_sec": 30.0,
+          "tool_timeout_sec": 450.0
+        },
+        "node_repl": {
+          "command": "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0\\app\\resources\\cua_node\\bin\\node_repl.exe",
+          "args": [],
+          "env": "<scrubbed>",
+          "env_vars": "<scrubbed>",
+          "environment_id": "local",
+          "enabled": true,
+          "startup_timeout_sec": 120.0,
+          "tool_timeout_sec": null
+        }
+      },
+      "features": {
+        "network_proxy": null,
+        "js_repl": false,
+        "memories": true,
+        "multi_agent": true,
+        "api_key_cyber_access_programs": true,
+        "api_key_model_discovery": true,
+        "auth_elicitation": true,
+        "background_paginated_rollout_migration": false,
+        "codex_apps_mcp_2026_07_28": false,
+        "mcp_2026_07_28": false,
+        "mentions_v2": true,
+        "remote_control": false,
+        "remote_plugin": true,
+        "tool_suggest": true,
+        "windows_sandbox_service": false
+      },
+      "mcp_servers_total": 3
+    },
+    "origins": {
+      "model": {
+        "name": {
+          "type": "user",
+          "file": "<HOME>\\.codex\\config.toml",
+          "profile": null
+        },
+        "version": "sha256:e098ce0795d6032ccd9e97fb229f0ea21a6c8c6c0427a332c7fa6fbb1a12846f"
+      }
+    },
+    "_note": "reduced by probe_codex_app.shrink; other config keys omitted"
+  }
+}

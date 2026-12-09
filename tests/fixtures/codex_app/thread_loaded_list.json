@@ -1,0 +1,9 @@
+{
+  "method": "thread/loaded/list",
+  "result": {
+    "data": [
+      "01a25b84-ad8b-79c1-885e-85d4cab050c6"
+    ],
+    "nextCursor": null
+  }
+}

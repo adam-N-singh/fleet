@@ -1,0 +1,232 @@
+{
+  "params": {
+    "threadId": "01a25b84-ad8b-79c1-885e-85d4cab050c6"
+  },
+  "result": {
+    "thread": {
+      "id": "01a25b84-ad8b-79c1-885e-85d4cab050c6",
+      "environments": [
+        {
+          "environmentId": "local",
+          "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+          "runtimeWorkspaceRoots": [
+            "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+          ]
+        }
+      ],
+      "extra": null,
+      "sessionId": "01a25b84-ad8b-79c1-885e-85d4cab050c6",
+      "forkedFromId": null,
+      "parentThreadId": null,
+      "preview": "Call the echo_env tool and reply with its output only.",
+      "ephemeral": false,
+      "section": null,
+      "sectionEnteredAt": null,
+      "projectId": null,
+      "historyMode": "paginated",
+      "modelProvider": "openai",
+      "model": "gpt-6.1-terra",
+      "reasoningEffort": "low",
+      "createdAt": 1796831751,
+      "updatedAt": 1796831779,
+      "recencyAt": 1796831773,
+      "status": {
+        "type": "idle"
+      },
+      "path": "<HOME>\\.codex\\sessions\\2026\\12\\09\\rollout-2026-12-09T11-55-51-01a25b84-ad8b-79c1-885e-85d4cab050c6.jsonl",
+      "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+      "cliVersion": "0.165.0",
+      "originator": "fleet-probe",
+      "source": "vscode",
+      "canAcceptDirectInput": true,
+      "threadSource": null,
+      "agentNickname": null,
+      "agentRole": null,
+      "gitInfo": {
+        "sha": "2c4603f4dc0f2d4ce7c7e839d9c449f09fce68da",
+        "branch": "master",
+        "originUrl": null
+      },
+      "name": null,
+      "daybreakEnabled": null,
+      "turns": [
+        {
+          "id": "01a25b84-ae7d-7d33-9fdf-748e45286aa6",
+          "rootTurnId": "01a25b84-ae7d-7d33-9fdf-748e45286aa6",
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "01a25b84-b931-7410-8671-cd0613e0c79d",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Call the echo_env tool and reply with its output only.",
+                  "text_elements": []
+                }
+              ]
+            },
+            {
+              "type": "mcpToolCall",
+              "id": "exec-1837ba51-b94c-48bc-92f8-c98ae4513da9",
+              "server": "fleet_probe",
+              "tool": "echo_env",
+              "status": "completed",
+              "arguments": {},
+              "appContext": null,
+              "mcpAppUi": null,
+              "pluginId": null,
+              "readOnlyHint": null,
+              "result": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{\"FLEET_AGENT\": \"probe-1\", \"FLEET_ROLE\": \"worker\"}"
+                  }
+                ],
+                "structuredContent": null,
+                "_meta": null
+              },
+              "error": null,
+              "durationMs": 1
+            },
+            {
+              "type": "agentMessage",
+              "id": "msg_02013f8332acc701016b197a0efcfc87d2bedf3e8cb54f7434",
+              "text": "{\"FLEET_AGENT\": \"probe-1\", \"FLEET_ROLE\": \"worker\"}",
+              "phase": "final_answer",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "full",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1796831751,
+          "completedAt": 1796831763,
+          "durationMs": 11313
+        },
+        {
+          "id": "01a25b84-db03-7a20-966c-b0268447fe4b",
+          "rootTurnId": "01a25b84-db03-7a20-966c-b0268447fe4b",
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "01a25b84-dbb2-7721-a633-fb8f86a54723",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run a shell loop that prints a number every 2 seconds up to 20, then reply DONE.",
+                  "text_elements": []
+                }
+              ]
+            },
+            {
+              "type": "agentMessage",
+              "id": "msg_02013f8332acc701016b197a1153cc87d288294dcd0ffc5ce1",
+              "text": "I’ll run the loop now.",
+              "phase": "commentary",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            },
+            {
+              "type": "userMessage",
+              "id": "01a25b84-e82f-7002-b06c-b0ad5b7a748f",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Stop now and reply STEERED.",
+                  "text_elements": []
+                }
+              ]
+            },
+            {
+              "type": "agentMessage",
+              "id": "msg_02013f8332acc701016b197a17919887d2a311847e2c32d2b5",
+              "text": "STEERED.",
+              "phase": "final_answer",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "full",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1796831763,
+          "completedAt": 1796831771,
+          "durationMs": 8026
+        },
+        {
+          "id": "01a25b85-028d-72a2-af4c-bde29a1b91b4",
+          "rootTurnId": "01a25b85-028d-72a2-af4c-bde29a1b91b4",
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "item-1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run a shell loop that prints a number every 2 seconds up to 30, then reply DONE.",
+                  "text_elements": []
+                }
+              ]
+            },
+            {
+              "type": "agentMessage",
+              "id": "item-2",
+              "text": "I’ll run the loop now.",
+              "phase": "commentary",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "full",
+          "status": "interrupted",
+          "error": null,
+          "startedAt": 1796831773,
+          "completedAt": 1796831779,
+          "durationMs": 6237
+        }
+      ]
+    },
+    "model": "gpt-6.1-terra",
+    "modelProvider": "openai",
+    "serviceTier": "default",
+    "disabledPluginIds": [],
+    "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+    "runtimeWorkspaceRoots": [
+      "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+      "type": "workspaceWrite",
+      "writableRoots": [],
+      "networkAccess": false,
+      "excludeTmpdirEnvVar": false,
+      "excludeSlashTmp": false
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": "low",
+    "collaborationMode": {
+      "mode": "default",
+      "settings": {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "low",
+        "developer_instructions": null
+      }
+    },
+    "multiAgentMode": "explicitRequestOnly",
+    "initialTurnsPage": null,
+    "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a25b84-ad8b-79c1-885e-85d4cab050c6\",\"rolloutOrdinal\":51,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+    "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a25b84-ad8b-79c1-885e-85d4cab050c6\",\"rolloutOrdinal\":55,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+  }
+}

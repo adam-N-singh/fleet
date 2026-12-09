@@ -1,0 +1,90 @@
+{
+  "params": {
+    "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+    "sandbox": "workspace-write",
+    "approvalPolicy": "never",
+    "config": {
+      "mcp_servers": {
+        "fleet_probe": {
+          "command": "<HOME>\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe",
+          "args": [
+            "<HOME>\\projects\\Personal\\fleet\\tests\\tools\\echo_mcp.py"
+          ],
+          "env": {
+            "FLEET_AGENT": "probe-1",
+            "FLEET_ROLE": "worker"
+          },
+          "default_tools_approval_mode": "approve"
+        }
+      }
+    },
+    "model": "gpt-6.1-terra"
+  },
+  "result": {
+    "thread": {
+      "id": "01a25b84-ad8b-79c1-885e-85d4cab050c6",
+      "environments": [
+        {
+          "environmentId": "local",
+          "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+          "runtimeWorkspaceRoots": [
+            "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+          ]
+        }
+      ],
+      "extra": null,
+      "sessionId": "01a25b84-ad8b-79c1-885e-85d4cab050c6",
+      "forkedFromId": null,
+      "parentThreadId": null,
+      "preview": "",
+      "ephemeral": false,
+      "section": null,
+      "sectionEnteredAt": null,
+      "projectId": null,
+      "historyMode": "paginated",
+      "modelProvider": "openai",
+      "model": "gpt-6.1-terra",
+      "reasoningEffort": "high",
+      "createdAt": 1796831751,
+      "updatedAt": 1796831751,
+      "recencyAt": 1796831751,
+      "status": {
+        "type": "idle"
+      },
+      "path": "<HOME>\\.codex\\sessions\\2026\\12\\09\\rollout-2026-12-09T11-55-51-01a25b84-ad8b-79c1-885e-85d4cab050c6.jsonl",
+      "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+      "cliVersion": "0.165.0",
+      "originator": "fleet-probe",
+      "source": "vscode",
+      "canAcceptDirectInput": true,
+      "threadSource": null,
+      "agentNickname": null,
+      "agentRole": null,
+      "gitInfo": null,
+      "name": null,
+      "daybreakEnabled": null,
+      "turns": []
+    },
+    "model": "gpt-6.1-terra",
+    "modelProvider": "openai",
+    "serviceTier": "default",
+    "disabledPluginIds": [],
+    "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+    "runtimeWorkspaceRoots": [
+      "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+      "type": "workspaceWrite",
+      "writableRoots": [],
+      "networkAccess": false,
+      "excludeTmpdirEnvVar": false,
+      "excludeSlashTmp": false
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": "high",
+    "multiAgentMode": "explicitRequestOnly"
+  }
+}

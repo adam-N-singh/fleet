@@ -335,7 +335,7 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
   - `test_inspect_failure_reports_error_not_raise` (PATH without codex → `errors` non-empty)
   - `test_cli_inspect_all_json` (stub CLIs on PATH → JSON list with codex, grok, claude)
 - [ ] **Step 2: Run** `pytest tests/test_inspectors.py -q` → FAIL.
-- [ ] **Step 3: Implement** inspectors and the CLI. `commands/fleet-inspect.md`: "Run `fleet-run.cmd inspect --all` (or one harness) and summarize for the user; `--refresh` when they changed logins/plugins".
+- [ ] **Step 3: Implement** inspectors and the CLI. Live Codex calls (spike findings §Codex): `plugin/list` with `{cwds: [cwd], marketplaceKinds: ["local"]}` (the default pulls ~20k remote plugins); `mcpServerStatus/list` with `{detail: "toolsAndAuthOnly"}`, following `nextCursor`; `model/list` excluding `hidden` models; the model flagged `isDefault` is `default_model` only when `config/read` names no model. Fixture lists may be cut to a few entries plus `<key>_total`; prefer `<key>_total` for counts when present. `commands/fleet-inspect.md`: "Run `fleet-run.cmd inspect --all` (or one harness) and summarize for the user; `--refresh` when they changed logins/plugins".
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat: per-harness inspect (models+efforts, tools, skills, MCP, plugins, hooks, quota) with cache`
 
@@ -398,8 +398,10 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
   - Events flow through the `emit` callable given at construction. Turn ends emit `turn_completed` with the final text. Errors emit `error` with `data.kind ∈ {"rate","auth","other"}`. Turns we didn't start emit `user_turn`.
 - Produces (`codex.py`): `CodexDriver(spec: WorkerSpec, emit: Callable[..., dict])`.
   - Shared mode: run `codex app-server daemon start`, then spawn `codex app-server proxy`. On failure, or with `FLEET_CODEX_MODE=private`, spawn `codex app-server`.
-  - `thread/start` params use the exact shapes from the findings. The MCP server is injected as `{command: spec.python, args: [spec.fleet_py, "mcp"], env: {FLEET_ROLE: "worker", FLEET_AGENT, FLEET_SUPERVISOR, FLEET_BUS}}`.
-  - `steer` sends `turn/steer` with `expectedTurnId`. A stale-turn error returns False, so the pilot decides.
+  - `thread/start` params use the exact shapes from the findings. The MCP server is injected as `{command: spec.python, args: [spec.fleet_py, "mcp"], env: {FLEET_ROLE: "worker", FLEET_AGENT, FLEET_SUPERVISOR, FLEET_BUS}, default_tools_approval_mode: "approve"}` — without the last key, approval policy `never` declines every fleet tool call (findings #5, ruling R12).
+  - `turn/start` returns `turn.id` at once; the final text is the last `agentMessage` in `turn/completed`'s `turn.items`; `turn.status` ∈ `completed|failed|interrupted`.
+  - `steer` sends `turn/steer` with `expectedTurnId`. Any `-32600` (recorded: "no active turn to steer") returns False, so the pilot decides.
+  - Errors: classify the `error` notification's `codexErrorInfo` — `usageLimitExceeded|rateLimitExceeded|sessionBudgetExceeded` → `rate`, `unauthorized` → `auth`, else `other`; raw value in `data.code`, Codex's message in `data.message`. Act only on the failed `turn/completed`; `willRetry: true` errors are informational (ruling R13). Never use `codex queue` (R14).
   - `open()` with `spec.resume` uses `thread/resume` instead of `thread/start`. After the thread opens, and after each turn, it calls `account/rateLimits/read` and emits `usage` with `data.quota`.
   - Server approval requests are answered with a denial, and a `system` event is emitted.
   - `watch_hint`: shared → `"visible in the Codex app and `codex agents` (thread <id>)"`; private → `"fleet-run.cmd watch <name>; afterwards: codex resume <id>"`.
@@ -407,7 +409,8 @@ Investigation task: it produces fixtures and answers, not product code. It uses 
 - [ ] **Step 1: Write failing tests** (stub `codex` on PATH):
   - `test_open_shared_and_first_turn_completes` (OpenResult.mode == "shared"; events include session, turn_started, turn_completed with the scripted final text; usage event present)
   - `test_private_fallback_when_daemon_fails` (`FAKE_CODEX_DAEMON=fail` → mode "private")
-  - `test_mcp_injection_params` (the fake records thread/start params → `config` carries the fleet server with `FLEET_ROLE=worker` and the spec's name)
+  - `test_mcp_injection_params` (the fake records thread/start params → `config` carries the fleet server with `FLEET_ROLE=worker`, the spec's name and `default_tools_approval_mode: "approve"`)
+  - `test_model_not_found_classified` (fake replays `turn_model_not_found.jsonl` → `error` event `kind == "other"`, `data.code == "modelNotFound"`, Codex's message kept)
   - `test_steer_running_turn` (steer returns True; the fake echoes the steered text into the final message)
   - `test_steer_stale_turn_returns_false`
   - `test_per_turn_model_effort` (start_turn with model/effort → the fake saw them)

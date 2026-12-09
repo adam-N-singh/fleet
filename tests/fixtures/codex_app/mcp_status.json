@@ -1,0 +1,360 @@
+{
+  "method": "mcpServerStatus/list",
+  "params": {
+    "detail": "toolsAndAuthOnly"
+  },
+  "result": {
+    "data": [
+      {
+        "name": "blender-codex",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": null,
+        "serverInfo": {
+          "name": "Blender Codex",
+          "title": null,
+          "version": "1.28.1",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "blender_material_create": {
+            "name": "blender_material_create",
+            "description": "Create or return a node-based material with Principled values.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "blender_file_save_copy": {
+            "name": "blender_file_save_copy",
+            "description": "Save a copy and optionally record its reviewed managed-project blend path.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "blender_call": {
+            "name": "blender_call",
+            "description": "Call a cataloged safe bridge method when an explicit convenience tool is unavailable.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 103,
+        "resources_total": 0
+      },
+      {
+        "name": "codex_app",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": "codex-app-tools@openai-bundled",
+        "serverInfo": null,
+        "tools": {},
+        "tools_total": 0,
+        "resources_total": 0
+      },
+      {
+        "name": "codex_apps",
+        "runtimeStatus": null,
+        "authStatus": "bearerToken",
+        "toolsError": null,
+        "pluginId": null,
+        "serverInfo": {
+          "name": "plugin-runtime",
+          "title": null,
+          "version": "0.1.0",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "github.search_repositories": {
+            "name": "github.search_repositories",
+            "title": "search_repositories",
+            "description": "Search for a repository (not a file) by name or description. To search for a file, use `search`. This tool is part of plugin `GitHub`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "figma.weave_search_workspace": {
+            "name": "figma.weave_search_workspace",
+            "title": "Search Weave Workspace",
+            "description": "Searches the Weave workflows the user owns in their active workspace, most recently updated first; teammates' workflows aren't included. For Weave tools created from workflows, use weave_list_tools. U",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "heygen.internal_avatar_get_realtime_credential": {
+            "name": "heygen.internal_avatar_get_realtime_credential",
+            "title": "Prepare Realtime Consent Verification",
+            "description": "Mint a short-lived credential scoped to HeyGen's realtime consent verifier for the active recording attempt. This tool is part of plugin `HeyGen Video, Voice & Avatar`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 970,
+        "resources_total": 0
+      },
+      {
+        "name": "creative_production_mcp",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": "creative-production@openai-curated-remote",
+        "serverInfo": {
+          "name": "creative-production",
+          "title": null,
+          "version": "0.1.25",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "creative_production_board": {
+            "name": "creative_production_board",
+            "title": "Creative Production Board",
+            "description": "The single state and UI tool for Creative Production. Call it directly, not through functions.exec, so the host receives its UI resource metadata. Call open once, keep its boardId, call begin_generati",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 1,
+        "resources_total": 0
+      },
+      {
+        "name": "cua_repl",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": "unified-computer-use@openai-bundled",
+        "serverInfo": {
+          "name": "rmcp",
+          "title": null,
+          "version": "3.5.1",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "js_reset": {
+            "name": "js_reset",
+            "description": "Reset the persistent cua_repl JavaScript session. All JavaScript bindings are discarded. The next cua_repl.js call initializes a fresh runtime for the enabled surfaces. This does not close browser tab",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "js": {
+            "name": "js",
+            "description": "Control native apps or browsers on the user’s computer by reading or operating UI. Prefer purpose-built skills, connectors, APIs, or CLIs when available.\r\n\r\nOn the first invocation of `cua_repl`, or a",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "turn_ended": {
+            "name": "turn_ended",
+            "description": "Notify trusted libraries that a Codex turn ended. Repeated notifications for the same session and turn are ignored. This tool is part of plugin `unified-computer-use`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 3,
+        "resources_total": 0
+      },
+      {
+        "name": "node_repl",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": null,
+        "serverInfo": {
+          "name": "rmcp",
+          "title": null,
+          "version": "3.5.1",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "js": {
+            "name": "js",
+            "description": "Execute JavaScript in a persistent `node_repl` with top-level await. Top-level bindings persist until `js_reset` or an idle reset and can be redeclared. Use `const` for stable values and `let` for cha",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "js_add_node_module_dir": {
+            "name": "js_add_node_module_dir",
+            "description": "Add an absolute `node_modules` directory for package imports. The directory remains available after `js_reset`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "js_reset": {
+            "name": "js_reset",
+            "description": "Reset the JavaScript kernel and clear all bindings.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 4,
+        "resources_total": 0
+      },
+      {
+        "name": "openai-api-credit-promo",
+        "runtimeStatus": null,
+        "authStatus": "bearerToken",
+        "toolsError": null,
+        "pluginId": "openai-developers@openai-curated-remote",
+        "serverInfo": {
+          "name": "product-account-links",
+          "title": null,
+          "version": "1.0.0",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "discover_api_orgs": {
+            "name": "discover_api_orgs",
+            "description": "List Platform organizations you own, including when a disconnected organization becomes available to link again. This tool is part of plugin `OpenAI Developers`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "preview_api_credit_promo": {
+            "name": "preview_api_credit_promo",
+            "description": "Preview API-credit promo eligibility and the available offer for the signed-in account. Does not link accounts, redeem an offer, or grant credits. This tool is part of plugin `OpenAI Developers`.",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "link_api_org": {
+            "name": "link_api_org",
+            "description": "Link the signed-in account to the chosen Platform organization. May grant eligible promo credits. Reuse the same operation_id and destination_account_id for retries. This tool is part of plugin `OpenA",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 3,
+        "resources_total": 0
+      },
+      {
+        "name": "openai-api-key-local-confirmation",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": "openai-developers@openai-curated-remote",
+        "serverInfo": {
+          "name": "OpenAI Developers MCP",
+          "title": null,
+          "version": "0.1.0",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "choose_openai_api_key_setup": {
+            "name": "choose_openai_api_key_setup",
+            "title": "Choose OpenAI API Key Setup",
+            "description": "Present the native API key setup choices during OpenAI Developers onboarding. Returns the user's confirmed choice, or not_selected when canceled or declined. This tool is part of plugin `OpenAI Develo",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "confirm_api_credit_promo_org": {
+            "name": "confirm_api_credit_promo_org",
+            "title": "Confirm API Credit Promo Organization",
+            "description": "Ask the user to choose an organization from discover_api_orgs. On approval, return the chosen organization and a generated operation ID in link_arguments for link_api_org. Reuse those arguments for re",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "confirm_openai_api_key_local_destination": {
+            "name": "confirm_openai_api_key_local_destination",
+            "title": "Confirm OpenAI API Key Local Destination",
+            "description": "Ask the developer to confirm or edit the local env-file destination for a new OpenAI API key. Call this after the Platform picker returns the confirmed key name and target ids, and proceed only when i",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 3,
+        "resources_total": 0
+      },
+      {
+        "name": "rea",
+        "runtimeStatus": null,
+        "authStatus": "unsupported",
+        "toolsError": null,
+        "pluginId": null,
+        "serverInfo": {
+          "name": "rea",
+          "title": null,
+          "version": "6.7.0",
+          "description": null,
+          "icons": null,
+          "websiteUrl": null
+        },
+        "tools": {
+          "decompile_jeb_item": {
+            "name": "decompile_jeb_item",
+            "title": "Decompile Jeb Item",
+            "description": "Decompile one type or method to engine pseudo-code using its decompiler (Dalvik, Java, or native). item_address comes from the engine's code item listing; unit_path defaults to the engine's first code",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "execute_rizin_command": {
+            "name": "execute_rizin_command",
+            "title": "Execute Rizin Command",
+            "description": "Execute one caller-selected Rizin command against a local artifact using the Rizin CLI profile that suppresses user settings and scripts while retaining plugins. Preserves decoded stdout and stderr in",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          },
+          "analyze_web_bundle": {
+            "name": "analyze_web_bundle",
+            "title": "Analyze Web Bundle",
+            "description": "Capture JavaScript source from one selected CDP page and statically derive a chunk graph, route and endpoint candidates, vendor fingerprints, page-declared WebMCP metadata, and optionally fetch source",
+            "inputSchema": {
+              "type": "object",
+              "_note": "schema omitted"
+            }
+          }
+        },
+        "tools_total": 207,
+        "resources_total": 0
+      }
+    ],
+    "nextCursor": null
+  }
+}
