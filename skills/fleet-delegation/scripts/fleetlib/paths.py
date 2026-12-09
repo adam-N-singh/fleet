@@ -4,9 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
-import subprocess
 from pathlib import Path
+
+# shutil and subprocess are imported where they are used: the hooks import
+# this module after every tool call and need neither.
 
 
 class NotInRepo(Exception):
@@ -15,6 +16,7 @@ class NotInRepo(Exception):
 
 def git_common_dir(cwd: str | Path) -> Path:
     """Absolute path of the repo's shared .git dir (same for every worktree)."""
+    import subprocess
     try:
         r = subprocess.run(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -79,6 +81,7 @@ def _is_wsl_launcher(path: str) -> bool:
 
 
 def find_bash() -> str | None:
+    import shutil
     env = os.environ.get("FLEET_BASH")
     if env:
         return env
@@ -119,6 +122,7 @@ def cli_argv(name: str) -> list[str]:
         if not isinstance(val, list) or not val or not all(isinstance(x, str) for x in val):
             raise ValueError(f"{var} must be a non-empty JSON array of strings")
         return val
+    import shutil
     found = shutil.which(name)
     if not found:
         raise FileNotFoundError(f"{name} not found on PATH")

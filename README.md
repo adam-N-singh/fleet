@@ -205,7 +205,9 @@ installers entirely: `/plugin marketplace add <path-or-repo>` works with a
 local folder path. Runtime requirements on Windows: Git for Windows (the
 skill's scripts run under Git Bash at dispatch time) and Python on PATH —
 plain `python` is fine, the scripts fall back automatically when `python3`
-doesn't exist (override with `FLEET_PYTHON`).
+doesn't exist (override with `FLEET_PYTHON`). The Python found is remembered
+in `~/.fleet/python-path` so later runs skip the search; delete that file to
+search again.
 
 Skill directory locations vary by agent version — if the agent doesn't
 discover it, check that agent's skills docs and rerun with `--dir`. Then have

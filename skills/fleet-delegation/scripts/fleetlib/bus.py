@@ -15,7 +15,6 @@ import contextlib
 import json
 import os
 import re
-import secrets
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -128,9 +127,15 @@ def _claim(src: Path, dst: Path) -> bool:
     return True
 
 
+def _token_hex(nbytes: int) -> str:
+    """secrets.token_hex without importing secrets, which pulls in random and
+    hashlib and slows every hook: the same os.urandom bytes as the same hex."""
+    return os.urandom(nbytes).hex()
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".{os.getpid()}.{secrets.token_hex(2)}.tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.{_token_hex(2)}.tmp")
     tmp.write_bytes(data)
     _replace_retry(tmp, path)
 
@@ -197,7 +202,7 @@ class Bus:
             last = 0
         ns = max(time.time_ns(), last + 1)
         seq.write_bytes(str(ns).encode("ascii"))
-        return f"{ns:020d}-{secrets.token_hex(2)}"
+        return f"{ns:020d}-{_token_hex(2)}"
 
     # ---- registry -------------------------------------------------------
     def register(self, name: str, info: dict) -> None:
@@ -213,7 +218,7 @@ class Bus:
         _check_name(name)
         dest = self.root / "agents" / f"{name}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}.claim")
+        tmp = dest.with_name(f".{name}.{os.getpid()}.{_token_hex(4)}.claim")
         tmp.write_bytes(json.dumps(info, ensure_ascii=False).encode("utf-8"))
         try:
             try:
