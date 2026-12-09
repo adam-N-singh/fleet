@@ -11,7 +11,7 @@ import pytest
 from conftest import SCRIPTS
 from driver_helpers import Events, read_jsonl, wait_until
 from fleetlib.drivers import codex as codex_mod
-from fleetlib.drivers.base import DriverError, WorkerSpec, worker_env
+from fleetlib.drivers.base import DriverError, WorkerSpec, without_claude_vars, without_session_vars, worker_env
 from fleetlib.drivers.codex import CodexDriver
 
 STUBS = Path(__file__).resolve().parent / "stubs"
@@ -72,6 +72,19 @@ def test_worker_env_strips_claude_vars():
     assert env["FLEET_SUPERVISOR"] == "claude-ab12" and env["FLEET_BUS"] == "/bus"
     assert env["PATH"] == "/bin" and env["FLEET_MAX_HOPS"] == "4"
     assert base["FLEET_AGENT"] == "claude-xyz"   # input untouched
+
+
+def test_worker_env_strips_orca_vars():
+    # The Orca desktop app's global Grok hook reports every session event to
+    # the Orca pane named by these; a worker must never report as that pane.
+    base = {"PATH": "/bin", "ORCA_PANE_KEY": "pane-1", "ORCA_AGENT_HOOK_TOKEN": "tok",
+            "ORCA_AGENT_HOOK_PORT": "4000", "orca_lower": "x", "MY_ORCA_VAR": "kept"}
+    env = worker_env(base, name="grok-1", supervisor="claude-ab12", bus_root="/bus")
+    assert not [k for k in env if k.upper().startswith("ORCA_")]
+    assert env["MY_ORCA_VAR"] == "kept" and env["PATH"] == "/bin"
+    assert base["ORCA_PANE_KEY"] == "pane-1"   # input untouched
+    assert without_claude_vars(base) == without_session_vars(base)
+    assert "ORCA_PANE_KEY" not in without_claude_vars(base)   # the old name filters them too
 
 
 def test_classify_codex_error_info():

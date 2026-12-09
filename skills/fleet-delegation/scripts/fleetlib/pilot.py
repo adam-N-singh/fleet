@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from .bus import SYSTEM_SENDER, USER_NAME, Bus, Message, SendRefused
-from .drivers.base import WORKER_VARS, DriverError, WorkerSpec, without_claude_vars, worker_env
+from .drivers.base import WORKER_VARS, DriverError, WorkerSpec, without_session_vars, worker_env
 from .events import EventLog
 from .identity import Identity
 from .paths import NotInRepo, bus_root as default_bus_root, cli_argv, runs_dir as default_runs_dir
@@ -75,8 +75,11 @@ def decide_delivery(st: WorkerState, msg: Message, *, now: float, driver_running
       one (queue_wake when the fleet is at its cap)
     - from the supervisor: held while paused or while the user is active in
       the session; otherwise as for the user
-    - from a peer (or a broadcast): steer a running turn; otherwise hold, since
-      only the supervisor and the user wake a worker. Held too while paused or
+    - from a peer, or any broadcast (a copy of a post to "all", whoever sent
+      it, the supervisor and the user included): steer a running turn;
+      otherwise hold, since only a message addressed to this worker by the
+      supervisor or the user wakes it (a worker idle under review must not
+      start editing again because of a broadcast). Held too while paused or
       while the user is active: a peer never steers into a turn the user is
       driving or the supervisor paused.
 
@@ -86,11 +89,12 @@ def decide_delivery(st: WorkerState, msg: Message, *, now: float, driver_running
         return "drop"
     held_back = st.paused or now < st.user_active_until
     wake: Action = "queue_wake" if at_cap else "start_turn"
-    if msg.sender == USER_NAME:
+    direct = not getattr(msg, "broadcast", False)
+    if direct and msg.sender == USER_NAME:
         return "steer" if driver_running else wake
     if held_back:
         return "hold"
-    if msg.sender == st.supervisor:
+    if direct and msg.sender == st.supervisor:
         return "steer" if driver_running else wake
     return "steer" if driver_running else "hold"
 
@@ -158,7 +162,7 @@ def pilot_env(bus_root: str | Path) -> dict[str, str]:
     """The pilot's own environment: no Claude session variables and no worker
     identity (the pilot speaks for the worker explicitly; the processes its
     driver starts get worker_env)."""
-    env = {k: v for k, v in without_claude_vars(os.environ).items() if k.upper() not in WORKER_VARS}
+    env = {k: v for k, v in without_session_vars(os.environ).items() if k.upper() not in WORKER_VARS}
     env["FLEET_BUS"] = str(bus_root)
     return env
 
@@ -509,8 +513,9 @@ class Pilot:
         self._saved: dict | None = None
         self.forced: set[str] = set()       # held ids a `release` control delivers (decided as the user's)
         self.user_hold_noted = False        # the supervisor was told its message waits for the user
-        self.pending_error: tuple[str, str] | None = None
-        self.error_noted = False
+        self.pending_error: tuple[str, str] | None = None   # an error of our turn, not yet settled
+        self.error_noted = False    # ... and the supervisor was told about it
+        self.error_fresh = False    # ... and it arrived this tick (its turn_completed may be right behind)
         self.died: str | None = None
 
     # -- events and messages ----------------------------------------------------------
@@ -629,11 +634,16 @@ class Pilot:
                                        "changes as untrusted.")
         if self.pending_error is not None:
             kind, message = self.pending_error
-            if not self.driver.running:
+            if self.driver.running:   # e.g. a Grok prompt failed while a queued one runs on
+                if not self.error_noted:
+                    self._report_error(kind, message)
+            elif self.error_fresh:
+                # Grok emits a failed last prompt's error and the turn's
+                # turn_completed back to back: give the latter a tick to land
+                # before taking the error as the end of the turn.
+                self.error_fresh = False
+            else:
                 return self._fail(kind, message)
-            if not self.error_noted:   # e.g. a Grok prompt failed while a queued one runs on
-                self.error_noted = True
-                self._system(f"{self.name}: a {kind} error while its turn runs on: {message}")
         rc = self._controls()
         if rc is not None:
             return rc
@@ -642,7 +652,9 @@ class Pilot:
             st.user_active_until = 0.0
             self.user_hold_noted = False
             self.bus.release(self.name)
-        self._inbox(now)
+        rc = self._inbox(now)
+        if rc is not None:
+            return rc
         st.held_count = len(self.bus.held(self.name))
         if (st.status == "IDLE" and not st.wake_queued and not self.driver.running
                 and time.time() - st.last_activity >= self.idle_timeout):
@@ -684,7 +696,12 @@ class Pilot:
                 if st.turn_id is None:
                     st.status = "IDLE"
                 return
-            self.pending_error, self.error_noted = None, False
+            if self.pending_error is not None and not self.error_noted:
+                # an error inside a turn that still completed (a failed Grok
+                # prompt next to one that finished): tell the supervisor, and
+                # keep a rate error's cooldown, though the worker goes IDLE
+                self._report_error(*self.pending_error)
+            self.pending_error, self.error_noted, self.error_fresh = None, False, False
             st.status, st.turn_id = "IDLE", None
             body = text[:STATUS_CHARS] + ("…" if len(text) > STATUS_CHARS else "")
             self._post(Identity(self.name, "worker", st.supervisor),
@@ -697,19 +714,38 @@ class Pilot:
                 self._system(f"{self.name}: a turn the user started failed: {message}")
             else:
                 self.pending_error = (data.get("kind") or "other", message)
+                self.error_noted, self.error_fresh = False, True
         elif t == "system" and data.get("exited"):
             self.died = text
+
+    def _write_cooldown(self) -> int:
+        """<runs>/cooldown-<provider> = now + FLEET_COOLDOWN_SECONDS (default
+        900), as the one-shot path writes it. Returns the seconds."""
+        secs = _int(os.environ.get("FLEET_COOLDOWN_SECONDS"), 900)
+        until = int(time.time()) + secs
+        try:
+            (self.runs / f"cooldown-{self.st.provider}").write_text(f"{until}\n", encoding="utf-8")
+        except OSError as e:
+            self.note("system", f"could not write the cooldown file: {e}")
+        return secs
+
+    def _report_error(self, kind: str, message: str) -> None:
+        """One system message for an error inside a turn that went on (or
+        still completed); the worker keeps running. A rate error still sets
+        the provider's cooldown: that signal must not be lost."""
+        self.error_noted = True
+        notice = f"{self.name}: a {kind} error in its turn, which went on: {message}"
+        if kind == "rate":
+            secs = self._write_cooldown()
+            notice += (f" — {self.st.provider} is in cooldown for {secs}s; dispatch new work on the next "
+                       "provider in the cascade.")
+        self._system(notice)
 
     def _fail(self, kind: str, message: str) -> int:
         status = ERROR_STATUS.get(kind, "FAILED")
         notice = f"{self.name} {status}: {message}"
         if status == "RATE_LIMITED":
-            secs = _int(os.environ.get("FLEET_COOLDOWN_SECONDS"), 900)
-            until = int(time.time()) + secs
-            try:
-                (self.runs / f"cooldown-{self.st.provider}").write_text(f"{until}\n", encoding="utf-8")
-            except OSError as e:
-                self.note("system", f"could not write the cooldown file: {e}")
+            secs = self._write_cooldown()
             notice += (f" — {self.st.provider} is in cooldown for {secs}s; re-dispatch on the next "
                        "provider in the cascade.")
         elif status == "AUTH_ERROR":
@@ -800,12 +836,14 @@ class Pilot:
         max_total = _int(os.environ.get("FLEET_MAX_WORKERS_TOTAL"), 4)
         return per.get(self.st.provider, 0) >= max_provider or total >= max_total
 
-    def _inbox(self, now: float) -> None:
+    def _inbox(self, now: float) -> int | None:
+        """Deliver what the rules allow. Returns an exit code when the worker
+        failed (a wake refused for rate or auth reasons), else None."""
         st = self.st
         wake_waiting = False
         for m in self.bus.fetch(self.name):
             forced = m.id in self.forced
-            rule_msg = replace(m, sender=USER_NAME) if forced else m
+            rule_msg = replace(m, sender=USER_NAME, broadcast=False) if forced else m
             running = self.driver.running
             action = decide_delivery(st, rule_msg, now=now, driver_running=running, at_cap=False)
             if action == "start_turn" and self._at_cap():
@@ -837,8 +875,10 @@ class Pilot:
                 try:
                     st.turn_id = self.driver.start_turn(text)
                 except DriverError as e:
-                    self.note("system", f"could not start a turn for {m.id}: {e}")
-                    break
+                    if e.kind in ERROR_STATUS:   # rate or auth: as for the brief's turn
+                        return self._fail(e.kind, str(e))
+                    self._wake_refused(m, e)
+                    continue
                 st.status, st.last_activity, st.wake_queued = "RUNNING", time.time(), False
             acked = self.bus.ack(self.name, [m.id])
             self.forced.discard(m.id)
@@ -849,6 +889,18 @@ class Pilot:
         else:   # every message was decided: a wake still queued is one still waiting
             if not wake_waiting:
                 st.wake_queued = False
+        return None
+
+    def _wake_refused(self, m: Message, e: DriverError) -> None:
+        """The harness refused the turn a message was to start: tell the
+        supervisor once and hold the message (a `release` retries it), rather
+        than retrying it every tick."""
+        self.forced.discard(m.id)
+        self.bus.hold(self.name, [m.id])
+        self.note("held", f"held {m.id} from {m.sender} (the turn it would start was refused)",
+                  id=m.id, sender=m.sender, why="start_refused", error=str(e))
+        self._system(f"{self.name}: could not start a turn for message {m.id} from {m.sender}: {e}. "
+                     "The message is held; release it to retry.")
 
 
 def run_pilot(task_dir: Path) -> int:

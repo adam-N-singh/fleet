@@ -67,6 +67,23 @@ def test_broadcast_excludes_sender(bus):
     assert len(bus.fetch("grok-1")) == 1
 
 
+def test_broadcast_copies_are_marked(bus):
+    sup = Identity("claude-707a", "supervisor", None)
+    sent = bus.post(sup, "all", "everyone")
+    assert sent and all(m.broadcast for m in sent)
+    assert [m.broadcast for m in bus.fetch("grok-1")] == [True]
+    direct = bus.post(sup, "codex-1", "just you")[0]
+    assert direct.broadcast is False
+    assert [m.broadcast for m in bus.fetch("codex-1")] == [True, False]
+
+
+def test_message_json_without_broadcast_key_loads_as_direct():
+    old = '{"id": "1", "ts": 1.5, "from": "a", "to": "b", "kind": "message", "body": "hi", '           '"task": null, "in_reply_to": null, "hops": 0, "for_user": false}'
+    m = Message.from_json(old)
+    assert m.broadcast is False and m.sender == "a"
+    assert json.loads(m.to_json())["broadcast"] is False
+
+
 def test_supervisor_alias_resolves(bus):
     sent = bus.post(worker("codex-1"), "supervisor", "need help", kind="question")
     assert sent[0].to == "claude-707a"

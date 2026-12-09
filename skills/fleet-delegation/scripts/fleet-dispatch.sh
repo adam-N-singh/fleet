@@ -157,6 +157,16 @@ cp "$BRIEF" "$TASK_DIR/brief.md"
 SUPERVISOR_NAME="$(${PY} "$SCRIPT_DIR/fleet.py" whoami 2>/dev/null || echo supervisor)"
 WORKER_BUS="${FLEET_BUS:-$(${PY} "$SCRIPT_DIR/fleet.py" whoami --bus --cwd "$WORKDIR" 2>/dev/null || true)}"
 
+# The supervisor session's own identity stays behind: ORCA_* would make the
+# worker report its events as the supervisor's Orca pane (Orca's global
+# Grok hook).
+drop_session_vars() {
+  local v
+  for v in $(compgen -e); do
+    case "$v" in [Oo][Rr][Cc][Aa]_*) unset "$v" ;; esac
+  done
+}
+
 CMD=()
 CMD_STDIN="yes"
 adapter_build_cmd "$MODEL" "$EFFORT" "$WORKDIR" "$RESUME" "$TASK_DIR/brief.md"
@@ -174,6 +184,7 @@ if [[ "$CMD_STDIN" == "yes" ]]; then
   (
     set +e
     cd "$WORKDIR"
+    drop_session_vars
     export FLEET_ROLE=worker FLEET_AGENT="$PROVIDER-$TASK_ID" FLEET_SUPERVISOR="$SUPERVISOR_NAME"
     [[ -n "$WORKER_BUS" ]] && export FLEET_BUS="$WORKER_BUS"
     "${CMD[@]}" < "$TASK_DIR/brief.md" > "$TASK_DIR/events.jsonl" 2> "$TASK_DIR/stderr.log"
@@ -183,6 +194,7 @@ else
   (
     set +e
     cd "$WORKDIR"
+    drop_session_vars
     export FLEET_ROLE=worker FLEET_AGENT="$PROVIDER-$TASK_ID" FLEET_SUPERVISOR="$SUPERVISOR_NAME"
     [[ -n "$WORKER_BUS" ]] && export FLEET_BUS="$WORKER_BUS"
     "${CMD[@]}" > "$TASK_DIR/events.jsonl" 2> "$TASK_DIR/stderr.log"

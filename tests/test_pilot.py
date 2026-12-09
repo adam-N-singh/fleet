@@ -394,6 +394,80 @@ def test_failure_before_a_session_prints_status_not_dispatched(live):
     assert live.state(td).session_id in (None, "")
 
 
+def test_rejected_wake_is_reported_once_and_held(live):
+    live.script({"turns": [{}, {"reject": {"code": -32000, "message": "turn/start refused by the server"}}]})
+    td, _ = live.started()
+    live.wait_status(td, "IDLE")
+    m = live.post("codex-1", "wake up")
+
+    def notes():
+        return [s for s in live.sup_inbox(kind="system") if m.id in s.body]
+    assert wait_until(notes, 5)
+    assert "turn/start refused by the server" in notes()[0].body and notes()[0].task == td.name
+    assert wait_until(lambda: [x.id for x in live.bus.held("codex-1")] == [m.id], 5)
+    n = len(live.events(td))
+    time.sleep(1.0)                         # ten ticks: no retry, no event per tick
+    assert len(live.events(td)) == n
+    assert len(notes()) == 1 and len(live.codex("turn/start")) == 2
+    assert live.status(td) == "IDLE" and pid_alive(live.state(td).pilot_pid)
+    # A release retries it (once).
+    live.control(td, "release")
+    assert wait_until(lambda: len(notes()) == 2, 5)
+    assert len(live.codex("turn/start")) == 3
+    assert wait_until(lambda: [x.id for x in live.bus.held("codex-1")] == [m.id], 5)
+
+
+class _RefusingDriver:
+    """In-process stand-in: idle, and every start_turn raises `err`."""
+    running = False
+    alive = True
+
+    def __init__(self, err):
+        self.err, self.closed = err, False
+
+    def start_turn(self, text, **kw):
+        raise self.err
+
+    def steer(self, text):
+        return False
+
+    def interrupt(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("kind,want", [("rate", "RATE_LIMITED"), ("auth", "AUTH_ERROR")])
+def test_wake_start_turn_rate_or_auth_error_fails_the_worker(tmp_path, monkeypatch, kind, want):
+    from fleetlib.drivers.base import DriverError
+    from fleetlib.pilot import Pilot
+    from fleetlib.state import WorkerState, write_state
+    monkeypatch.setenv("FLEET_COOLDOWN_SECONDS", "600")
+    bus = Bus(tmp_path / "bus")
+    bus.register("codex-1", {"role": "worker", "supervisor": SUP})
+    td = tmp_path / "runs" / "t-codex-1"
+    td.mkdir(parents=True)
+    (td / "spec.json").write_text(json.dumps({"name": "codex-1", "bus_root": str(bus.root), "provider": "codex",
+                                              "adapter": "codex", "max_workers": 2}), encoding="utf-8")
+    write_state(td, WorkerState(name="codex-1", task_id=td.name, provider="codex", adapter="codex", model="",
+                                effort="", model_source="cli default", effort_source="cli default",
+                                supervisor=SUP, status="IDLE", started=time.time(), updated=time.time(),
+                                last_activity=time.time()))
+    p = Pilot(td)
+    p.st = read_state(td)
+    p.driver = _RefusingDriver(DriverError("no can do", kind=kind))
+    m = bus.post(SUPERVISOR, "codex-1", "wake up")[0]
+    assert p._tick() == 1
+    st = read_state(td)
+    assert st.status == want and "no can do" in (st.error or "")
+    assert p.driver.closed
+    assert (td.parent / "cooldown-codex").exists() == (kind == "rate")
+    notes = [x for x in bus.fetch(SUP) if x.kind == "system"]
+    assert len(notes) == 1 and "codex-1" in notes[0].body
+    assert [x.id for x in bus.fetch("codex-1")] == [m.id]   # not acked: it was never delivered
+
+
 def test_rate_error_writes_cooldown_and_status(live):
     live.script({"turns": [{"fixture": "turn_model_not_found.jsonl", "error_info": "usageLimitExceeded",
                             "error_message": "You've hit your usage limit."}]})
@@ -517,6 +591,29 @@ def test_grok_lifecycle(live):
     live.control(td, "stop")
     live.wait_status(td, "DONE")
     assert live.pilot_gone(td)
+
+
+def test_grok_rate_error_in_steered_prompt_reported_once_with_cooldown(live):
+    # Prompt 1 (the brief) succeeds; the steered prompt, queued behind it,
+    # fails with a rate error when it comes to run. Grok emits that error and
+    # the turn's turn_completed back to back.
+    live.script({"prompts": [{"fixture": "prompt_midturn.jsonl"},
+                             {"fail": {"code": -32000, "message": "Rate limit exceeded"}}]},
+                var="FAKE_ACP_SCRIPT")
+    td, _ = live.started(provider="grok")
+    live.wait_status(td, "RUNNING")
+    live.post("grok-1", "one more thing")
+
+    def notes():
+        return [s for s in live.sup_inbox(kind="system") if "Rate limit exceeded" in s.body]
+    assert wait_until(notes, 15)
+    live.wait_status(td, "IDLE")            # the turn itself ended normally
+    time.sleep(0.5)                         # several ticks: still exactly one notice
+    assert len(notes()) == 1 and "grok-1" in notes()[0].body and notes()[0].task == td.name
+    until = int((live.runs / "cooldown-grok").read_text(encoding="utf-8").strip())
+    assert abs(until - (time.time() + 600)) < 60
+    assert live.status(td) == "IDLE" and pid_alive(live.state(td).pilot_pid)
+    assert live.sup_inbox(kind="status", sender="grok-1")
 
 
 # -- status --------------------------------------------------------------------

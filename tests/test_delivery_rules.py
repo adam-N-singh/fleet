@@ -1,5 +1,7 @@
 """fleetlib.pilot.decide_delivery: the pure rule table that says what a pilot
 does with one inbox message, given the worker's state."""
+from dataclasses import replace
+
 import pytest
 
 from fleetlib.bus import Message
@@ -49,11 +51,32 @@ ROWS = [
     ("RUNNING", "grok-2", False, True, RUNNING, False, "hold"),
 ]
 
+# Broadcasts (to "all") follow the peer rules whoever sends them: they steer
+# a running turn and never wake an idle worker, e.g. one under review.
+BROADCAST_ROWS = [
+    ("IDLE", SUP, False, False, IDLE, False, "hold"),
+    ("RUNNING", SUP, False, False, RUNNING, False, "steer"),
+    ("IDLE", "you", False, False, IDLE, False, "hold"),
+    ("RUNNING", "you", False, False, RUNNING, False, "steer"),
+    ("IDLE", "grok-2", False, False, IDLE, False, "hold"),
+    ("RUNNING", "grok-2", False, False, RUNNING, False, "steer"),
+    ("RUNNING", SUP, True, False, RUNNING, False, "hold"),              # paused holds broadcasts
+    ("RUNNING", "you", False, True, RUNNING, False, "hold"),            # so does the user being active
+    ("DONE", SUP, False, False, IDLE, False, "drop"),
+]
+
 
 @pytest.mark.parametrize("status,sender,paused,user_active,running,at_cap,want", ROWS)
 def test_rule_table(status, sender, paused, user_active, running, at_cap, want):
     st = state(status, paused=paused, user_active=user_active)
     assert decide_delivery(st, msg(sender), now=NOW, driver_running=running, at_cap=at_cap) == want
+
+
+@pytest.mark.parametrize("status,sender,paused,user_active,running,at_cap,want", BROADCAST_ROWS)
+def test_broadcast_rule_table(status, sender, paused, user_active, running, at_cap, want):
+    st = state(status, paused=paused, user_active=user_active)
+    m = replace(msg(sender), broadcast=True)
+    assert decide_delivery(st, m, now=NOW, driver_running=running, at_cap=at_cap) == want
 
 
 @pytest.mark.parametrize("status", ["DONE", "HANDED_OFF", "FAILED", "RATE_LIMITED", "AUTH_ERROR", "INCOMPLETE"])

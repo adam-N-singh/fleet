@@ -41,6 +41,8 @@ FAKE_CODEX_SCRIPT=<json file> scripts the turns:
                                      turn/completed is held until a steer has
                                      been rejected as stale (the race)
     "die": true                      exit right after turn/started
+    "reject": {code, message}        answer the turn/start with this error
+                                     (defaults -32000 "turn/start rejected"); run nothing
   A steer the turn takes replaces the recorded steer text, and the final
   message becomes "STEERED: <text>".
 
@@ -306,6 +308,10 @@ class Server:
     def start_turn(self, mid, params):
         spec = self.turn_specs[min(self.turns_started, len(self.turn_specs) - 1)]
         self.turns_started += 1
+        if spec.get("reject"):
+            err = spec["reject"] if isinstance(spec["reject"], dict) else {}
+            self.error(mid, {"code": err.get("code", -32000), "message": err.get("message", "turn/start rejected")})
+            return
         entries = load_jsonl(spec.get("fixture", "turn_simple.jsonl"))
         started = next(e for e in entries if e.get("result_of") == "turn/start")
         fx_turn = started["result"]["turn"]["id"]

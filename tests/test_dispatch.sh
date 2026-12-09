@@ -118,7 +118,9 @@ expect_contains "$OUT" "does not support resume" "resume refusal explains itself
 
 # ---------- happy path: dispatch, background execution, DONE ----------------
 
-OUT="$(dispatch --provider codex --brief "$BRIEF")"
+# (ORCA_* set in the supervisor's env must not reach the worker; the stub
+# records its env var names)
+OUT="$(env ORCA_PANE_KEY=pane-1 ORCA_AGENT_HOOK_TOKEN=tok STUB_ENV_LOG="$WORK/oneshot-env.log"        bash "$SCRIPTS/fleet-dispatch.sh" --provider codex --brief "$BRIEF" 2>&1)"
 expect_contains "$OUT" "DISPATCHED" "codex dispatch launches"
 expect_contains "$OUT" "SESSION th_stub1" "session id extracted while running"
 TID="$(task_id_of "$OUT")"
@@ -136,6 +138,11 @@ expect_contains "$OUT" "STATUS DONE" "clean exit + completed -> DONE"
 expect_contains "$OUT" "stub codex finished the task" "final message surfaced"
 expect_contains "$OUT" "input_tokens" "usage surfaced for the ledger"
 expect_contains "$OUT" "ledger.py append" "DONE prompts an outcome record"
+ENVLOG="$(cat "$WORK/oneshot-env.log" 2>/dev/null | tr -d '\r')"
+expect_contains "$ENVLOG" "PATH" "one-shot worker env was recorded"
+expect_not_contains "$ENVLOG" "ORCA_" "one-shot worker env has no ORCA_* variables"
+expect_contains "$ENVLOG" "FLEET_ROLE=worker" "one-shot worker is tagged FLEET_ROLE=worker"
+expect_contains "$ENVLOG" "FLEET_AGENT=codex-$TID" "one-shot worker is tagged with its FLEET_AGENT"
 
 # text-format provider end to end (also proves argv-brief CMD_STDIN=no path)
 OUT="$(dispatch --provider copilot --brief "$BRIEF")"

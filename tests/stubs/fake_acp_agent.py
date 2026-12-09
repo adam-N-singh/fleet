@@ -42,6 +42,8 @@ FAKE_ACP_SCRIPT=<json file> scripts the prompts:
     "final": "text"                    replaces the final agent message text
     "permission_options": [...]        replaces the options of the recorded permission request
     "error": {"code", "message"}       answer the session/prompt with this error; run nothing
+    "fail": {"code", "message"}        queue it like any prompt, and answer it with this
+                                       error when it comes to run (after the one before it)
     "die": true                        exit right after the prompt starts
 
 Other env:
@@ -329,6 +331,11 @@ class Agent:
                     self.queue_changed()
             if turn.spec.get("die"):
                 os._exit(3)
+            if turn.spec.get("fail"):
+                with self.lock:
+                    self.running = None
+                self.error(turn.mid, turn.spec["fail"])
+                continue
             try:
                 self.replay(turn)
             finally:

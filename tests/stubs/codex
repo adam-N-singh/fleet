@@ -6,7 +6,13 @@
 #   rate exit 1 with a rate-limit message on stderr
 #   auth exit 1 with an auth failure on stderr
 #   hang emit thread.started, then sleep (for concurrency/INCOMPLETE tests)
+# STUB_ENV_LOG=<file> records the names of the stub's environment variables
+# (values only for FLEET_ROLE and FLEET_AGENT).
 mode="${STUB_MODE:-ok}"
+
+if [[ -n "${STUB_ENV_LOG:-}" ]]; then
+  { env | sed 's/=.*//' | sort; echo "FLEET_ROLE=${FLEET_ROLE:-}"; echo "FLEET_AGENT=${FLEET_AGENT:-}"; } > "$STUB_ENV_LOG"
+fi
 
 case "$mode" in
   fail)

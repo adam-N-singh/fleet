@@ -54,6 +54,7 @@ class Message:
     in_reply_to: str | None = None
     hops: int = 0
     for_user: bool = False
+    broadcast: bool = False   # a fan-out copy of a post to "all" (False in JSON written before it existed)
 
     def to_json(self) -> str:
         d = asdict(self)
@@ -320,7 +321,7 @@ class Bus:
                 for r in recipients:
                     msg = Message(id="", ts=time.time(), sender=sender.name, to=r,
                                   kind=kind, body=body, task=task, in_reply_to=in_reply_to,
-                                  hops=hops, for_user=for_user)
+                                  hops=hops, for_user=for_user, broadcast=to == "all")
                     post_id = self._deliver(msg, post_id)
                     sent.append(msg)
         if refusal is not None:

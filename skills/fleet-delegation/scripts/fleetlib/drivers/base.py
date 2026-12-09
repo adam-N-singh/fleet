@@ -99,23 +99,33 @@ class Driver(Protocol):
     def alive(self) -> bool: ...
 
 
-def without_claude_vars(base: Mapping[str, str]) -> dict[str, str]:
-    """base minus CLAUDECODE and every CLAUDE* variable except CLAUDE_CONFIG_DIR
-    (ruling R17): a worker must not carry the Claude session's identity."""
+def without_session_vars(base: Mapping[str, str]) -> dict[str, str]:
+    """base minus the supervisor session's identity:
+    - CLAUDECODE and every CLAUDE* variable except CLAUDE_CONFIG_DIR (ruling
+      R17): a worker must not carry the Claude session's identity;
+    - every ORCA_* variable: the Orca desktop app's global Grok hook reports
+      a session's events to the Orca pane those name, so a worker started from
+      a supervisor inside an Orca pane would report as that pane."""
     out = {}
     for k, v in base.items():
         up = k.upper()
         if up.startswith("CLAUDE") and up != "CLAUDE_CONFIG_DIR":
             continue
+        if up.startswith("ORCA_"):
+            continue
         out[k] = v
     return out
 
 
+without_claude_vars = without_session_vars   # the name its first callers use
+
+
 def worker_env(base: Mapping[str, str], *, name: str, supervisor: str, bus_root: str) -> dict[str, str]:
     """The environment of a process fleet launches for a worker: base without
-    Claude's variables, with the worker's own FLEET_ROLE/AGENT/SUPERVISOR/BUS
+    the supervisor session's variables (without_session_vars: Claude's and
+    Orca's), with the worker's own FLEET_ROLE/AGENT/SUPERVISOR/BUS
     in place of any inherited ones."""
-    env = {k: v for k, v in without_claude_vars(base).items() if k.upper() not in WORKER_VARS}
+    env = {k: v for k, v in without_session_vars(base).items() if k.upper() not in WORKER_VARS}
     env.update({"FLEET_ROLE": "worker", "FLEET_AGENT": name, "FLEET_SUPERVISOR": supervisor,
                 "FLEET_BUS": bus_root})
     return env
