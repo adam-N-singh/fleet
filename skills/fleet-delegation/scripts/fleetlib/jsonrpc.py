@@ -91,7 +91,11 @@ class JsonRpcPeer:
 
     # -- public API --------------------------------------------------------
 
-    def request(self, method: str, params: Any = None, timeout: float = 60.0) -> Any:
+    def request(self, method: str, params: Any = None, timeout: float | None = 60.0, *,
+                on_sent: Callable[[], None] | None = None) -> Any:
+        """Send a request and wait for its answer. timeout=None waits until the
+        answer comes or the peer closes; on_sent runs once the request has been
+        written, before the wait (a caller in another thread learns it went out)."""
         slot = _Pending()
         with self._lock:
             if self._closed:
@@ -106,6 +110,8 @@ class JsonRpcPeer:
         except (OSError, ValueError):
             self._drop(rid)
             raise RpcError(PEER_CLOSED, "peer closed") from None
+        if on_sent is not None:
+            on_sent()
         if not slot.event.wait(timeout):
             self._drop(rid)
             raise RpcError(TIMEOUT, f"timed out after {timeout}s waiting for {method}")

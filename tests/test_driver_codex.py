@@ -3,14 +3,13 @@ app-server (tests/stubs/fake_codex_app.py), which replays the recorded
 tests/fixtures/codex_app/turn_*.jsonl streams."""
 import json
 import sys
-import threading
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from conftest import SCRIPTS
+from driver_helpers import Events, read_jsonl, wait_until
 from fleetlib.drivers import codex as codex_mod
 from fleetlib.drivers.base import DriverError, WorkerSpec, worker_env
 from fleetlib.drivers.codex import CodexDriver
@@ -19,56 +18,6 @@ STUBS = Path(__file__).resolve().parent / "stubs"
 FAKE = STUBS / "fake_codex_app.py"
 FIX_THREAD = "01a25b84-ad8b-79c1-885e-85d4cab050c6"   # thread_start.json
 MODEL_NOT_FOUND = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
-WAIT = 15.0
-
-
-class Events:
-    """The driver's emit sink: records events and lets a test wait for one."""
-
-    def __init__(self):
-        self.items = []
-        self.cond = threading.Condition()
-
-    def emit(self, type, text="", **data):
-        ev = {"type": type, "text": text, "data": data}
-        with self.cond:
-            self.items.append(ev)
-            self.cond.notify_all()
-        return ev
-
-    def of(self, type):
-        with self.cond:
-            return [e for e in self.items if e["type"] == type]
-
-    def wait(self, pred, timeout=WAIT, after=0):
-        """First event at index >= after matching pred (a type name or callable)."""
-        test = (lambda e: e["type"] == pred) if isinstance(pred, str) else pred
-        deadline = time.monotonic() + timeout
-        with self.cond:
-            while True:
-                for i, e in enumerate(self.items[after:], after):
-                    if test(e):
-                        return i, e
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise AssertionError(f"no matching event; got {[e['type'] for e in self.items]}")
-                self.cond.wait(left)
-
-
-def wait_until(cond, timeout=WAIT):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if cond():
-            return True
-        time.sleep(0.02)
-    return cond()
-
-
-def read_jsonl(path):
-    p = Path(path)
-    if not p.exists():
-        return []
-    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 @pytest.fixture

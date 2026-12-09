@@ -106,6 +106,30 @@ def test_peer_exit_fails_pending(make):
         h.peer.request("echo", timeout=1)
 
 
+def test_on_sent_and_waiting_without_timeout(make):
+    # on_sent runs once the request is written, before its answer; timeout=None
+    # waits until the answer comes or the peer goes away.
+    h = _lines(make)
+    order = []
+    assert h.peer.request("echo", {"a": 1}, timeout=None, on_sent=lambda: order.append("sent")) == {"a": 1}
+    assert order == ["sent"]
+    sent, out = threading.Event(), {}
+
+    def call():
+        try:
+            h.peer.request("hang", timeout=None, on_sent=sent.set)
+        except RpcError as e:
+            out["e"] = e
+
+    t = threading.Thread(target=call)
+    t.start()
+    assert sent.wait(10)
+    assert t.is_alive()     # still waiting: no timeout
+    h.proc.kill()
+    t.join(5)
+    assert out["e"].code == jsonrpc.PEER_CLOSED
+
+
 def test_utf8_and_newlines_in_strings(make):
     h = _lines(make)
     s = "ünïcødé\nline2 ✓"
