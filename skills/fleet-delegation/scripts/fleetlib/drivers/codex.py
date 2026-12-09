@@ -15,11 +15,8 @@ completes as failed; an `error` with willRetry is informational (R13).
 from __future__ import annotations
 
 import os
-import queue
 import subprocess
-import tempfile
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -27,13 +24,13 @@ from ..inspectors import CLIENT_VERSION, normalize_codex
 from ..jsonrpc import RpcError, kill_tree, spawn_peer
 from ..paths import cli_argv
 from .base import DriverError, OpenResult, WorkerSpec, without_claude_vars, worker_env
+from .process import ProcessDriver
 
 RPC_TIMEOUT = 60.0        # thread/start, thread/resume, turn/start, initialize
 TURN_RPC_TIMEOUT = 30.0   # turn/steer, turn/interrupt
 QUOTA_TIMEOUT = 15.0      # account/rateLimits/read
 DAEMON_TIMEOUT = 60.0     # `codex app-server daemon start`
 HANDSHAKE_TIMEOUT = 30.0  # the proxy's WebSocket upgrade
-EXIT_GRACE = 2.0          # after the connection ends, how long to wait for the exit code
 STALE_TURN = -32600       # turn/steer on a turn that is no longer active
 TEXT_CAP = 2000           # longest turn input copied into a turn_started event
 
@@ -93,23 +90,18 @@ def _tool_summary(item: dict) -> str:
     return kind
 
 
-class CodexDriver:
+class CodexDriver(ProcessDriver):
     """Driver (see base.Driver) for one Codex thread. `emit` has the signature
     of EventLog.emit; `log_dir` receives the processes' stderr and the
-    driver's own diagnostics (a temporary directory when None)."""
+    driver's own diagnostics (a temporary directory when None). Process
+    lifecycle (alive/running, death, close) comes from ProcessDriver."""
+
+    NAME = "codex"
+    LABEL = "codex app-server"
 
     def __init__(self, spec: WorkerSpec, emit: Callable[..., dict], *, log_dir: str | Path | None = None):
-        self.spec = spec
-        self._emit_fn = emit
-        self._log_dir = Path(log_dir) if log_dir else Path(tempfile.mkdtemp(prefix="fleet-codex-"))
-        self._lock = threading.RLock()       # turn state, and the order of emitted events
-        self._close_lock = threading.Lock()
-        self._proc: subprocess.Popen | None = None
-        self._peer = None
-        self._mode: str | None = None
+        super().__init__(spec, emit, log_dir=log_dir)
         self._thread_id: str | None = None
-        self._model, self._effort = spec.model, spec.effort
-        self._opened = self._dead = self._closed = False
         self._active: str | None = None      # the running turn (ours or another client's)
         self._own: set[str] = set()          # turns this driver started
         self._done: set[str] = set()         # turns seen completed
@@ -117,20 +109,8 @@ class CodexDriver:
         self._last_msg: dict[str, str] = {}  # turn -> last agentMessage text seen
         self._errors: dict[str, dict] = {}   # turn -> its non-retried `error`
         self._tokens: dict[str, int] = {}
-        self._queue: queue.Queue = queue.Queue()
-        self._workers: list[threading.Thread] = []
 
     # -- Driver API ----------------------------------------------------------------
-
-    @property
-    def alive(self) -> bool:
-        proc, peer = self._proc, self._peer
-        return (self._opened and not self._dead and not self._closed and proc is not None
-                and proc.poll() is None and not peer.closed)
-
-    @property
-    def running(self) -> bool:
-        return self._active is not None and self.alive
 
     def open(self) -> OpenResult:
         with self._lock:
@@ -163,10 +143,7 @@ class CodexDriver:
                 raise DriverError(f"codex {method} returned no thread id")
             self._thread_id = tid
             self._opened = True
-            for target in (self._process, self._watch):
-                t = threading.Thread(target=target, name=f"codex-{self.spec.name}-{target.__name__}", daemon=True)
-                t.start()
-                self._workers.append(t)
+            self._start_workers()
             if mode == "shared":
                 hint = f"visible in the Codex app and `codex agents` (thread {tid})"
             else:
@@ -237,17 +214,6 @@ class CodexDriver:
             if effort:
                 self._effort = effort
         return True
-
-    def close(self) -> None:
-        with self._close_lock:
-            if self._closed:
-                return
-            self._closed = True
-        self._queue.put(("stop",))
-        self._teardown()
-        for t in self._workers:
-            if t is not threading.current_thread():
-                t.join(1.0)
 
     # -- connecting ----------------------------------------------------------------
 
@@ -338,12 +304,6 @@ class CodexDriver:
             params["model"] = self._model
         return params
 
-    def _teardown(self) -> None:
-        if self._peer is not None:
-            self._peer.close()
-        if self._proc is not None:
-            kill_tree(self._proc)
-
     # -- incoming --------------------------------------------------------------------
 
     def _on_notification(self, method: str, params: dict) -> None:
@@ -364,47 +324,16 @@ class CodexDriver:
                    method=method, turn_id=params.get("turnId"))
         return answer
 
-    def _process(self) -> None:
-        while True:
-            item = self._queue.get()
-            if item[0] == "stop":
-                return
-            if item[0] == "dead":
-                self._on_death(item[1])
-                return
-            _, method, params = item
-            try:
-                with self._lock:
-                    self._handle(method, params if isinstance(params, dict) else {})
-            except Exception as e:  # one odd notification must not stop the driver
-                self._diag(f"handling {method}: {e!r}")
+    # ProcessDriver hooks
+    def _dispatch(self, item: tuple) -> None:
+        _, method, params = item
+        self._handle(method, params if isinstance(params, dict) else {})
 
-    def _watch(self) -> None:
-        proc, peer = self._proc, self._peer
-        while not self._closed:
-            if peer.closed or proc.poll() is not None:
-                deadline = time.monotonic() + EXIT_GRACE
-                while (proc.poll() is None or not peer.closed) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                self._queue.put(("dead", proc.poll()))
-                return
-            time.sleep(0.1)
+    def _active_turn(self) -> str | None:
+        return self._active
 
-    def _on_death(self, code: int | None) -> None:
-        with self._lock:
-            self._dead = True
-            tid, self._active = self._active, None
-            if not self._closed:
-                if code is None:
-                    what = "the connection to the codex app-server closed"
-                else:
-                    what = f"the codex app-server exited (exit code {code})"
-                if tid is not None:
-                    self._emit("error", f"{what} during turn {tid}", kind="other", code=None, message=what,
-                               turn_id=tid, exited=True, exit_code=code)
-                else:
-                    self._emit("system", what, exited=True, exit_code=code)
-        self._teardown()
+    def _forget_turns(self) -> None:
+        self._active = None
 
     def _handle(self, method: str, p: dict) -> None:
         thread = p.get("threadId")
@@ -498,18 +427,3 @@ class CodexDriver:
             self._diag(f"account/rateLimits/read: {e.message}")
         if not self._closed:
             self._emit("usage", "", **data)
-
-    def _emit(self, type: str, text: str = "", **data: Any) -> None:
-        with self._lock:
-            try:
-                self._emit_fn(type, text, **data)
-            except Exception as e:  # the event sink must not take the driver down
-                self._diag(f"emit {type} failed: {e!r}")
-
-    def _diag(self, text: str) -> None:
-        try:
-            self._log_dir.mkdir(parents=True, exist_ok=True)
-            with open(self._log_dir / "codex-driver.log", "a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {text}\n")
-        except OSError:
-            pass

@@ -26,25 +26,22 @@ from __future__ import annotations
 
 import itertools
 import os
-import queue
 import re
-import tempfile
 import threading
-import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 from ..inspectors import CLIENT_VERSION
-from ..jsonrpc import PEER_CLOSED, RpcError, kill_tree, spawn_peer
+from ..jsonrpc import PEER_CLOSED, RpcError, spawn_peer
 from ..paths import cli_argv
 from .base import DriverError, OpenResult, WorkerSpec, worker_env
+from .process import ProcessDriver
 
 RPC_TIMEOUT = 60.0      # initialize, session/new, session/resume
 CONFIG_TIMEOUT = 30.0   # session/set_config_option
 SEND_TIMEOUT = 30.0     # writing a session/prompt to the agent (its answer has no timeout)
 CLOSE_TIMEOUT = 5.0     # session/close when the driver closes
-EXIT_GRACE = 2.0        # after the connection ends, how long to wait for the exit code
 SESSION_HELD = -32600   # session/resume of a session another client holds (finding #2)
 TEXT_CAP = 2000         # longest turn input copied into a turn_started event
 
@@ -96,25 +93,20 @@ class _Prompt:
         self.gid: str | None = None   # Grok's prompt id, once announced
 
 
-class GrokDriver:
+class GrokDriver(ProcessDriver):
     """Driver (see base.Driver) for one Grok session. `emit` has the signature
     of EventLog.emit; `log_dir` receives the agent's stderr and the driver's own
-    diagnostics (a temporary directory when None)."""
+    diagnostics (a temporary directory when None). Process lifecycle
+    (alive/running, death, close) comes from ProcessDriver."""
+
+    NAME = "grok"
+    LABEL = "grok agent"
 
     def __init__(self, spec: WorkerSpec, emit: Callable[..., dict], *, log_dir: str | Path | None = None):
-        self.spec = spec
-        self._emit_fn = emit
-        self._log_dir = Path(log_dir) if log_dir else Path(tempfile.mkdtemp(prefix="fleet-grok-"))
-        self._lock = threading.RLock()       # driver state, and the order of emitted events
+        super().__init__(spec, emit, log_dir=log_dir)
         self._api = threading.Lock()         # one start_turn / steer / set_model at a time
-        self._close_lock = threading.Lock()
-        self._proc = None
-        self._peer = None
         self._gen = 0                        # which connection attempt the callbacks belong to
-        self._mode: str | None = None
         self._session_id: str | None = None
-        self._model, self._effort = spec.model, spec.effort
-        self._opened = self._dead = self._closed = False
         self._keys = itertools.count(1)
         self._turn: str | None = None        # our running turn (driver-local id)
         self._turn_prompts: list[_Prompt] = []
@@ -134,20 +126,8 @@ class GrokDriver:
         self._tokens: dict[str, int] = {}    # session totals
         self._cancel_wanted = False
         self._cancel_sent: set[str] = set()
-        self._queue: queue.Queue = queue.Queue()
-        self._workers: list[threading.Thread] = []
 
     # -- Driver API ----------------------------------------------------------------
-
-    @property
-    def alive(self) -> bool:
-        proc, peer = self._proc, self._peer
-        return (self._opened and not self._dead and not self._closed and proc is not None
-                and proc.poll() is None and not peer.closed)
-
-    @property
-    def running(self) -> bool:
-        return (self._turn is not None or bool(self._foreign_running)) and self.alive
 
     def open(self) -> OpenResult:
         with self._lock:
@@ -171,10 +151,7 @@ class GrokDriver:
             self._mode = mode
             sid = self._session_id
             self._opened = True
-            for target in (self._process, self._watch):
-                t = threading.Thread(target=target, name=f"grok-{self.spec.name}-{target.__name__}", daemon=True)
-                t.start()
-                self._workers.append(t)
+            self._start_workers()
             if mode == "shared":
                 hint = f"visible in grok dashboard (session {sid})"
             else:
@@ -239,22 +216,14 @@ class GrokDriver:
                 return False
             return True
 
-    def close(self) -> None:
-        with self._close_lock:
-            if self._closed:
-                return
-            self._closed = True
-        self._queue.put(("stop",))
+    def _on_close(self) -> None:
+        # ProcessDriver.close() runs this before ending the agent.
         peer, sid = self._peer, self._session_id
         if peer is not None and sid and not peer.closed and not self._dead:
             try:
                 peer.request("session/close", {"sessionId": sid}, timeout=CLOSE_TIMEOUT)
             except RpcError:
                 pass
-        self._teardown()
-        for t in self._workers:
-            if t is not threading.current_thread():
-                t.join(1.0)
 
     # -- connecting ----------------------------------------------------------------
 
@@ -370,13 +339,7 @@ class GrokDriver:
             if not self.alive:
                 raise DriverError("grok session is not open")
             if self.running:
-                raise DriverError(f"turn {self._turn or next(iter(self._foreign_running))} is still running")
-
-    def _teardown(self) -> None:
-        if self._peer is not None:
-            self._peer.close()
-        if self._proc is not None:
-            kill_tree(self._proc)
+                raise DriverError(f"turn {self._active_turn()} is still running")
 
     # -- out -----------------------------------------------------------------------
 
@@ -416,21 +379,6 @@ class GrokDriver:
         except RpcError as e:
             self._diag(f"session/cancel: {e.message}")
 
-    def _emit(self, type: str, text: str = "", **data: Any) -> None:
-        with self._lock:
-            try:
-                self._emit_fn(type, text, **data)
-            except Exception as e:  # the event sink must not take the driver down
-                self._diag(f"emit {type} failed: {e!r}")
-
-    def _diag(self, text: str) -> None:
-        try:
-            self._log_dir.mkdir(parents=True, exist_ok=True)
-            with open(self._log_dir / "grok-driver.log", "a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {text}\n")
-        except OSError:
-            pass
-
     # -- incoming --------------------------------------------------------------------
 
     def _on_request(self, method: str, params: Any) -> Any:
@@ -454,57 +402,30 @@ class GrokDriver:
                          {"method": method}))
         raise RuntimeError(f"fleet worker does not handle {method}")
 
-    def _process(self) -> None:
-        while True:
-            item = self._queue.get()
-            if item[0] == "stop":
-                return
-            if item[0] == "dead":
-                self._on_death(item[1])
-                return
-            try:
-                with self._lock:
-                    if item[0] == "n":
-                        self._handle(item[1], item[2] if isinstance(item[2], dict) else {})
-                    elif item[0] == "result":
-                        self._result(*item[1:])
-                    elif item[0] == "emit":
-                        data = item[3]
-                        if "turn_id" not in data and self._running_id:
-                            data["turn_id"] = self._tid(self._running_id)
-                        self._emit(item[1], item[2], **data)
-            except Exception as e:  # one odd message must not stop the driver
-                self._diag(f"handling {item[:2]!r}: {e!r}")
+    # ProcessDriver hooks
+    def _dispatch(self, item: tuple) -> None:
+        if item[0] == "n":
+            self._handle(item[1], item[2] if isinstance(item[2], dict) else {})
+        elif item[0] == "result":
+            self._result(*item[1:])
+        elif item[0] == "emit":
+            data = item[3]
+            if "turn_id" not in data and self._running_id:
+                data["turn_id"] = self._tid(self._running_id)
+            self._emit(item[1], item[2], **data)
 
-    def _watch(self) -> None:
-        proc, peer = self._proc, self._peer
-        while not self._closed:
-            if peer.closed or proc.poll() is not None:
-                deadline = time.monotonic() + EXIT_GRACE
-                while (proc.poll() is None or not peer.closed) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                self._queue.put(("dead", proc.poll()))
-                return
-            time.sleep(0.1)
+    def _active_turn(self) -> str | None:
+        # Read without the lock (`running`): copy the set in one step rather
+        # than iterate it while the processor may change it.
+        if self._turn is not None:
+            return self._turn
+        foreign = list(self._foreign_running)
+        return foreign[0] if foreign else None
 
-    def _on_death(self, code: int | None) -> None:
-        with self._lock:
-            self._dead = True
-            active = self._turn or next(iter(self._foreign_running), None)
-            self._turn = None
-            self._outstanding.clear()
-            self._foreign_running.clear()
-            if not self._closed:
-                if code is None:
-                    what = "the connection to the grok agent closed"
-                else:
-                    what = f"the grok agent exited (exit code {code})"
-                if active is not None:
-                    self._emit("error", f"{what} during turn {active}", kind="other", code=None, message=what,
-                               turn_id=active, exited=True, exit_code=code)
-                else:
-                    self._emit("system", what, exited=True, exit_code=code)
-        self._teardown()
+    def _forget_turns(self) -> None:
+        self._turn = None
+        self._outstanding.clear()
+        self._foreign_running.clear()
 
     def _handle(self, method: str, p: dict) -> None:
         sid = p.get("sessionId")
