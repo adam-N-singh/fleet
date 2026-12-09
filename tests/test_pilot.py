@@ -636,3 +636,11 @@ def test_status_reports_live_task(live):
     assert "FINAL_MESSAGE:\nall done here" in out
     assert "ledger.py append --provider codex --model 'gpt-6.1-sol' --effort 'low'" in out
     assert re.search(r"^QUOTA \{", out, re.M)
+
+
+def test_start_records_supervisor_liveness(live):
+    live.script({"turns": [{}]})
+    before = time.time()
+    live.started()
+    rec = live.bus.agents()[SUP]    # a refused start returns before this touch; see the agents() == {} tests
+    assert rec["role"] == "supervisor" and before - 1 <= rec["last_seen"] <= time.time()

@@ -394,11 +394,19 @@ def adopt(ident: Identity, name: str) -> dict:
     info = dict(agents.get(name) or {})
     info["supervisor"] = new
     bus.register(name, info)
-    st = read_state(td)  # fresh: the pilot may have written since
-    st.supervisor = new
-    write_state(td, st)
-    out["moved"] = bus.move_pending(
-        old, new, lambda m: m.sender == name or (m.sender == SYSTEM_SENDER and m.body.startswith(f"{name}:")))
+    for _ in range(5):  # the pilot saves its own copy of state.json; make sure ours stuck
+        st = read_state(td)  # fresh: the pilot may have written since
+        st.supervisor = new
+        write_state(td, st)
+        time.sleep(0.05)
+        if read_state(td).supervisor == new:
+            break
+    else:
+        out["warning"] = (out.get("warning", "") + f" the pilot kept overwriting {name}'s supervisor; "
+                          "run adopt again").strip()
+    # Everything the pilot (and the bus) posts about this worker carries its
+    # task id; the worker's own replies carry its name as sender.
+    out["moved"] = bus.move_pending(old, new, lambda m: m.sender == name or m.task == st.task_id)
     return out
 
 

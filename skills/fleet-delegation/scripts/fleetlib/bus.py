@@ -314,11 +314,12 @@ class Bus:
     def _notify_supervisor(self, sender: Identity, text: str) -> None:
         if not sender.supervisor:
             return
-        self._system(sender.supervisor, f"{sender.name}: {text}")
+        self._system(sender.supervisor, f"{sender.name}: {text}",
+                     task=self.agents().get(sender.name, {}).get("task_id"))
 
-    def _system(self, to: str, body: str) -> None:
+    def _system(self, to: str, body: str, task: str | None = None) -> None:
         msg = Message(id="", ts=time.time(), sender=SYSTEM_SENDER, to=to,
-                      kind="system", body=body)
+                      kind="system", body=body, task=task)
         with self._lock():
             self._deliver(msg)
 
@@ -379,8 +380,10 @@ class Bus:
             claimed = _claim(path, dest)
         if not claimed:
             return  # someone else already handled it
-        sup = self.agents().get(name, {}).get("supervisor") or name
-        self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/")
+        info = self.agents().get(name, {})
+        sup = info.get("supervisor") or name
+        self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/",
+                     task=info.get("task_id"))
 
     def fetch(self, name: str, *, include_read: bool = False) -> list[Message]:
         out: list[Message] = []

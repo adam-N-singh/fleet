@@ -186,11 +186,11 @@ def test_who_lists_agents(env, bus):
 
 
 def test_orphan_flagged_and_adopt_delivers_queued(env, bus, monkeypatch):
-    make_worker(env, bus)
+    tid = read_state(make_worker(env, bus)).task_id
     commands.send(SUP, "codex-1", "start")           # A is recorded as a supervisor
     bus.post(worker_ident(), "supervisor", "result ready")   # queued for A
     bus.post(Identity("fleet", "worker", "claude-aaaa"), "claude-aaaa", "codex-1: held a message",
-             kind="system")
+             kind="system", task=tid)
     # A is still fresh: not an orphan, and adopting warns about it
     assert {a["name"]: a for a in commands.who(SUP_B)["agents"]}["codex-1"]["orphaned"] is False
     monkeypatch.setenv("FLEET_ORPHAN_SECONDS", "0")   # A is now "gone"
@@ -442,3 +442,45 @@ def test_cli_worker_cannot_stop(env, bus):
     make_worker(env, bus, sup="claude-bbbb")
     r = cli(env, "stop", "codex-1", role="codex-1")
     assert r.returncode == 2 and "workers can't stop" in r.stderr
+
+
+# ---- adopt follow-ups ---------------------------------------------------------------------
+
+def test_adopt_moves_every_notice_about_the_worker(env, bus):
+    td = make_worker(env, bus)
+    tid = read_state(td).task_id
+    mk = lambda sender, body, kind, task: bus.post(  # noqa: E731
+        Identity(sender, "worker", "claude-aaaa"), "claude-aaaa", body, kind, task=task)
+    mk("codex-1", "reply", "message", None)
+    mk("fleet", "codex-1 FAILED: boom", "system", tid)            # the pilot's status notice
+    mk("you", "in codex-1's session: hello", "user", tid)         # a user-session echo
+    mk("fleet", "other worker notice", "system", "other-task")    # about someone else
+    bus._reject("codex-1", _bad_inbox_file(bus), "unreadable file")   # bus-level notice
+    res = commands.adopt(SUP_B, "codex-1")
+    assert res["moved"] == 4
+    assert sorted(m.body for m in bus.fetch("claude-bbbb") if "rejected" not in m.body) == [
+        "codex-1 FAILED: boom", "in codex-1's session: hello", "reply"]
+    assert any(m.body.startswith("rejected a message in codex-1's inbox") for m in bus.fetch("claude-bbbb"))
+    assert [m.body for m in bus.fetch("claude-aaaa")] == ["other worker notice"]
+
+
+def _bad_inbox_file(bus):
+    p = bus.root / "inbox" / "codex-1" / "from-x" / "1.json"
+    p.parent.mkdir(parents=True)
+    p.write_text("{}", encoding="utf-8")
+    return p
+
+
+def test_adopted_supervisor_survives_a_stale_pilot_save(env, bus):
+    from fleetlib.pilot import Pilot
+    td = make_worker(env, bus)
+    (td / "spec.json").write_text(json.dumps({"name": "codex-1", "bus_root": str(env / "bus")}),
+                                  encoding="utf-8")
+    pilot = Pilot(td)
+    pilot.st = read_state(td)          # stale copy: supervisor claude-aaaa
+    pilot._saved = asdict(pilot.st)
+    commands.adopt(SUP_B, "codex-1")
+    pilot.st.last_activity += 1        # the pilot has something to save
+    pilot._save()
+    assert read_state(td).supervisor == "claude-bbbb"
+    assert pilot.st.supervisor == "claude-bbbb"

@@ -545,6 +545,7 @@ class Pilot:
 
     # -- state ------------------------------------------------------------------------
     def _save(self, force: bool = False) -> None:
+        self._sync()   # adopt may have changed the supervisor since the last tick; never write it back stale
         d = asdict(self.st)
         d.pop("updated")
         if not force and d == self._saved:
