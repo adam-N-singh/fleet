@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SCRIPTS
+from fleetlib import bus as busmod
 from fleetlib.bus import Bus, Message, SendRefused
 from fleetlib.identity import Identity
 
@@ -237,3 +238,78 @@ def test_bad_names_rejected(bus):
         bus.register("../evil", {})
     with pytest.raises(ValueError):
         bus.post(Identity("a/b", "supervisor", None), "codex-1", "x")
+
+
+def test_ids_strictly_increase_on_coarse_clock(bus, monkeypatch):
+    real = time.time_ns
+    coarse = lambda: (real() // 15_625_000) * 15_625_000  # noqa: E731
+    monkeypatch.setattr(busmod.time, "time_ns", coarse)
+    for _ in range(100):
+        a = bus.post(SUP, "codex-1", "one")[0]
+        b = bus.post(SUP, "codex-1", "two")[0]
+        assert a.id < b.id
+        bus.ack("codex-1", [a.id, b.id])
+    a = bus.post(SUP, "codex-1", "one")[0]
+    b = bus.post(SUP, "codex-1", "two")[0]
+    bus.hold("codex-1", [a.id])
+    assert bus.release("codex-1") == 1
+    assert [m.id for m in bus.fetch("codex-1")] == [a.id, b.id]
+
+
+def test_ack_reports_moved_and_survives_open_handle(bus):
+    m = bus.post(SUP, "codex-1", "x")[0]
+    assert bus.ack("codex-1", ["nope"]) == []
+    path = bus.root / "inbox" / "codex-1" / "from-claude-707a" / f"{m.id}.json"
+    f = open(path, "rb")  # on Windows this blocks os.replace until closed
+    threading.Timer(0.3, f.close).start()
+    assert bus.ack("codex-1", [m.id]) == [m.id]
+    assert bus.ack("codex-1", [m.id]) == []
+    assert bus.fetch("codex-1") == []
+
+
+def test_two_watchers_each_message_exactly_once(bus):
+    for i in range(60):
+        bus.post(SUP, "codex-1", f"m{i}")
+    stop = threading.Event()
+    got = [[], []]
+    lock = threading.Lock()
+
+    def run(k):
+        for m in bus.watch("codex-1", poll=0.01, stop=stop):
+            with lock:
+                got[k].append(m.id)
+                if len(got[0]) + len(got[1]) >= 60:
+                    stop.set()
+
+    ts = [threading.Thread(target=run, args=(k,)) for k in (0, 1)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+    allids = got[0] + got[1]
+    assert len(allids) == 60 and len(set(allids)) == 60
+
+
+def test_watch_without_ack_yields_each_id_once(bus):
+    bus.post(SUP, "codex-1", "a")
+    stop = threading.Event()
+    got = []
+    t = threading.Thread(target=lambda: [got.append(m.body) for m in
+                                         bus.watch("codex-1", poll=0.02, ack=False, stop=stop)])
+    t.start()
+    time.sleep(0.2)
+    bus.post(SUP, "codex-1", "b")
+    time.sleep(0.2)
+    stop.set()
+    t.join(5)
+    assert got == ["a", "b"]
+    assert len(bus.fetch("codex-1")) == 2
+
+
+def test_broadcast_counts_as_one_toward_cap(bus):
+    w = worker("codex-1")
+    for i in range(19):
+        bus.post(w, "grok-1", f"m{i}")
+    assert len(bus.post(w, "all", "broadcast")) == 3  # 20th post, 3 recipients
+    with pytest.raises(SendRefused):
+        bus.post(w, "grok-1", "21st")

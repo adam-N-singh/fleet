@@ -80,22 +80,58 @@ def _check_name(name: str) -> str:
     return name
 
 
-def _new_id() -> str:
-    return f"{time.time_ns():020d}-{secrets.token_hex(2)}"
+def _replace_retry(src: Path, dst: Path) -> bool:
+    """os.replace that rides out Windows sharing violations (a concurrent
+    reader holds the file). Returns False only if src vanished (lost a race);
+    a persistent PermissionError is raised, never swallowed."""
+    for attempt in range(100):
+        try:
+            os.replace(src, dst)
+            return True
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            if attempt == 99:
+                raise
+            time.sleep(0.02)
+    return False
+
+
+def _claim(src: Path, dst: Path) -> bool:
+    """Move src to dst so that exactly one of several racing callers wins.
+    os.replace is NOT exclusive on Windows (a loser holding a handle opened
+    before the winner's rename can "succeed" onto the same file), so claim with
+    a hard link, which fails for everyone but the first, then drop src."""
+    for attempt in range(100):
+        try:
+            os.link(src, dst)
+            break
+        except (FileNotFoundError, FileExistsError):
+            return False
+        except PermissionError:
+            if attempt == 99:
+                raise
+            time.sleep(0.02)
+        except OSError:  # filesystem without hard links
+            return _replace_retry(src, dst)
+    for attempt in range(100):
+        try:
+            os.unlink(src)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            if attempt == 99:
+                raise
+            time.sleep(0.02)
+    return True
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.{secrets.token_hex(2)}.tmp")
     tmp.write_bytes(data)
-    for attempt in range(50):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:  # Windows: target briefly held open by a reader
-            if attempt == 49:
-                raise
-            time.sleep(0.02)
+    _replace_retry(tmp, path)
 
 
 class Bus:
@@ -144,9 +180,23 @@ class Bus:
             except ValueError:
                 continue
 
-    def _append_log(self, msg: Message) -> None:
+    def _append_log(self, msg: Message, post_id: str) -> None:
+        d = json.loads(msg.to_json())
+        d["post"] = post_id  # shared by every recipient of one post() call
         with open(self.root / "log.jsonl", "ab") as f:
-            f.write(msg.to_json().encode("utf-8") + b"\n")
+            f.write(json.dumps(d, ensure_ascii=False).encode("utf-8") + b"\n")
+
+    def _next_id(self) -> str:
+        """Strictly increasing id; call only while holding the lock. The
+        Windows clock can tick at 15.6 ms, so remember the last ns issued."""
+        seq = self.root / "log.seq"
+        try:
+            last = int(seq.read_bytes() or b"0")
+        except (OSError, ValueError):
+            last = 0
+        ns = max(time.time_ns(), last + 1)
+        seq.write_bytes(str(ns).encode("ascii"))
+        return f"{ns:020d}-{secrets.token_hex(2)}"
 
     # ---- registry -------------------------------------------------------
     def register(self, name: str, info: dict) -> None:
@@ -187,10 +237,13 @@ class Bus:
             raise SendRefused(f"unknown recipient '{to}'")
         return [to], for_user
 
-    def _deliver(self, msg: Message) -> None:
+    def _deliver(self, msg: Message, post_id: str | None = None) -> str:
+        """Lock must be held. Assigns the id, writes the inbox file, logs."""
+        msg.id = self._next_id()
         _write_atomic(self.root / "inbox" / msg.to / f"from-{msg.sender}" / f"{msg.id}.json",
                       msg.to_json().encode("utf-8"))
-        self._append_log(msg)
+        self._append_log(msg, post_id or msg.id)
+        return msg.id
 
     def _notify_supervisor(self, sender: Identity, text: str) -> None:
         if not sender.supervisor:
@@ -198,7 +251,7 @@ class Bus:
         self._system(sender.supervisor, f"{sender.name}: {text}")
 
     def _system(self, to: str, body: str) -> None:
-        msg = Message(id=_new_id(), ts=time.time(), sender=SYSTEM_SENDER, to=to,
+        msg = Message(id="", ts=time.time(), sender=SYSTEM_SENDER, to=to,
                       kind="system", body=body)
         with self._lock():
             self._deliver(msg)
@@ -227,16 +280,17 @@ class Bus:
                 refusal = f"hop limit {max_hops} reached"
             elif not exempt:
                 cutoff = time.time() - window
-                recent = sum(1 for e in self._log_entries()
-                             if e.get("from") == sender.name and e.get("ts", 0) > cutoff)
+                recent = len({e.get("post") or e.get("id") for e in self._log_entries()
+                              if e.get("from") == sender.name and e.get("ts", 0) > cutoff})
                 if recent >= cap:
                     refusal = f"send cap {cap} per {window // 60} min reached"
             if refusal is None:
+                post_id = None
                 for r in recipients:
-                    msg = Message(id=_new_id(), ts=time.time(), sender=sender.name, to=r,
+                    msg = Message(id="", ts=time.time(), sender=sender.name, to=r,
                                   kind=kind, body=body, task=task, in_reply_to=in_reply_to,
                                   hops=hops, for_user=for_user)
-                    self._deliver(msg)
+                    post_id = self._deliver(msg, post_id)
                     sent.append(msg)
         if refusal is not None:
             self._notify_supervisor(sender, f"message to '{to}' refused: {refusal}")
@@ -255,9 +309,7 @@ class Bus:
     def _reject(self, name: str, path: Path, why: str) -> None:
         dest = self._inbox(name) / "rejected" / f"{path.parent.name}__{path.name}"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.replace(path, dest)
-        except OSError:
+        if not _claim(path, dest):
             return  # someone else already handled it
         sup = self.agents().get(name, {}).get("supervisor") or name
         self._system(sup, f"rejected a message in {name}'s inbox ({why}); moved to rejected/")
@@ -290,23 +342,23 @@ class Bus:
                     continue
         return sorted(out, key=lambda m: m.id)
 
-    def _move(self, name: str, ids: list[str], sub: str) -> None:
+    def _move(self, name: str, ids: list[str], sub: str) -> list[str]:
+        """Returns the ids this call actually moved; ids already claimed by
+        another consumer are omitted. Sharing violations are retried, then raised."""
         dest_dir = self._inbox(name) / sub
         dest_dir.mkdir(parents=True, exist_ok=True)
+        moved = []
         for mid in ids:
             src = self._find(name, mid)
-            if src is None:
-                continue
-            try:
-                os.replace(src, dest_dir / f"{mid}.json")
-            except OSError:
-                continue  # raced with another consumer
+            if src is not None and _claim(src, dest_dir / f"{mid}.json"):
+                moved.append(mid)
+        return moved
 
-    def ack(self, name: str, ids: list[str]) -> None:
-        self._move(name, list(ids), "read")
+    def ack(self, name: str, ids: list[str]) -> list[str]:
+        return self._move(name, list(ids), "read")
 
-    def hold(self, name: str, ids: list[str]) -> None:
-        self._move(name, list(ids), "held")
+    def hold(self, name: str, ids: list[str]) -> list[str]:
+        return self._move(name, list(ids), "held")
 
     def held(self, name: str) -> list[Message]:
         out = []
@@ -324,21 +376,28 @@ class Bus:
                 msg = Message.from_json(p.read_bytes())
                 dest = self._inbox(name) / f"from-{_check_name(msg.sender)}" / p.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(p, dest)
-                n += 1
+                if _claim(p, dest):
+                    n += 1
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return n
 
     def watch(self, name: str, *, poll: float = 0.5, ack: bool = True,
               stop: threading.Event | None = None) -> Iterator[Message]:
-        """Yield messages as they arrive. With ack=True each message is moved
-        to read/ just before it is yielded (at-most-once delivery)."""
+        """Yield messages as they arrive. With ack=True a message is claimed
+        (moved to read/) just before it is yielded and only yielded if this call
+        won the claim, so racing consumers see each message exactly once. With
+        ack=False nothing is moved; each id is yielded once per watch call."""
         stop = stop or threading.Event()
+        seen: set[str] = set()
         while not stop.is_set():
             for msg in self.fetch(name):
                 if ack:
-                    self.ack(name, [msg.id])
+                    if not self.ack(name, [msg.id]):
+                        continue
+                elif msg.id in seen:
+                    continue
+                seen.add(msg.id)
                 yield msg
                 if stop.is_set():
                     return
