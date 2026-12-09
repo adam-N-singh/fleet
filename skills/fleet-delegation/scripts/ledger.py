@@ -5,7 +5,7 @@ learn from observed results.
 
 Usage:
   ledger.py append --provider P --model M --task-type T --outcome O
-                   [--task-id ID] [--cost-usd X] [--redo-cost-usd Y]
+                   [--task-id ID] [--effort E] [--harness H] [--cost-usd X] [--redo-cost-usd Y]
                    [--self-cost-usd Z] [--tokens N] [--wall-seconds S]
                    [--notes "..."]
   ledger.py summary [--provider P]
@@ -17,6 +17,13 @@ Outcomes:
   remediated   passed after one or more resume/fix rounds
   absorbed     supervisor took the task back and did it itself
   failed       worker errored out or was abandoned
+  handed-off   the worker's session was handed to the user to finish. Not an
+               attempt the worker completed: summary and the fit check leave
+               it out of n and the success rate (it is reported separately).
+
+--effort / --harness are stored only when given (older entries have neither):
+the reasoning effort the worker ran at, and the harness (adapter) it ran on,
+so a pair like "gemini via grok" keeps its own record.
 
 Cost fields (true-cost accounting):
   --cost-usd        what the worker spent — LOG THIS EVEN FOR absorbed/failed;
@@ -45,7 +52,7 @@ import sys
 import time
 from collections import defaultdict
 
-OUTCOMES = {"accepted", "remediated", "absorbed", "failed"}
+OUTCOMES = {"accepted", "remediated", "absorbed", "failed", "handed-off"}
 
 
 def ledger_path():
@@ -117,7 +124,7 @@ def cmd_append(args):
         "task_type": args.task_type,
         "outcome": args.outcome,
     }
-    for k in ("task_id", "cost_usd", "redo_cost_usd", "self_cost_usd",
+    for k in ("task_id", "effort", "harness", "cost_usd", "redo_cost_usd", "self_cost_usd",
               "tokens", "wall_seconds", "notes"):
         v = getattr(args, k)
         if v is not None:
@@ -156,13 +163,17 @@ def cmd_summary(args):
         groups[(r.get("provider", "?"), r.get("model") or "(default)")].append(r)
 
     print(f"LEDGER {path} ({len(rows)} entries)")
-    for (prov, model), items in sorted(groups.items()):
+    for (prov, model), all_items in sorted(groups.items()):
+        # handed-off rows are not attempts the worker finished: they stay out
+        # of n and the success rate and are reported on their own.
+        items = [r for r in all_items if r.get("outcome") != "handed-off"]
+        handed = len(all_items) - len(items)
         n = len(items)
         counts = defaultdict(int)
         for r in items:
             counts[r.get("outcome", "?")] += 1
         ok = counts["accepted"] + counts["remediated"]
-        rate = f"{100 * ok / n:.0f}%"
+        rate = f"{100 * ok / n:.0f}%" if n else "n/a"
         costs = [r["cost_usd"] for r in items if fnum(r.get("cost_usd"))]
         redos = [r["redo_cost_usd"] for r in items if fnum(r.get("redo_cost_usd"))]
         wasted = [r["cost_usd"] for r in items
@@ -171,6 +182,8 @@ def cmd_summary(args):
         line = (f"\n{prov} / {model}: n={n} success={rate} "
                 f"(accepted={counts['accepted']} remediated={counts['remediated']} "
                 f"absorbed={counts['absorbed']} failed={counts['failed']})")
+        if handed:
+            line += f" handed_off={handed}"
         if costs:
             true_total = sum(costs) + sum(redos)
             line += f" spend=${sum(costs):.4f} true_cost=${true_total:.4f}"
@@ -191,6 +204,14 @@ def cmd_summary(args):
                 by_type[t][0] += 1
         for t, (tok, tn) in sorted(by_type.items()):
             print(f"  {t}: {tok}/{tn} ok")
+        if any(r.get("effort") for r in items):  # only when rows carry effort
+            by_effort = defaultdict(lambda: [0, 0])
+            for r in items:
+                e = by_effort[r.get("effort") or "(default)"]
+                e[1] += 1
+                if r.get("outcome") in ("accepted", "remediated"):
+                    e[0] += 1
+            print("  by effort: " + ", ".join(f"{k} {a}/{b} ok" for k, (a, b) in sorted(by_effort.items())))
     all_saved = [s for s in (row_savings(r) for r in rows) if s is not None]
     if all_saved:
         print(f"\nREALIZED SAVINGS ${sum(all_saved):.4f} "
@@ -301,6 +322,8 @@ def main():
     a.add_argument("--task-type", required=True)
     a.add_argument("--outcome", required=True)
     a.add_argument("--task-id", default=None)
+    a.add_argument("--effort", default=None)
+    a.add_argument("--harness", default=None)
     a.add_argument("--cost-usd", type=float, default=None)
     a.add_argument("--redo-cost-usd", type=float, default=None)
     a.add_argument("--self-cost-usd", type=float, default=None)

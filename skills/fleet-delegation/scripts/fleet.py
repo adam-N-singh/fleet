@@ -9,6 +9,7 @@
   whoami   print this process's fleet identity
   counts   print running worker counts (fleet-dispatch.sh's concurrency check)
   inspect  capability snapshot of a harness
+  recommend  fit-check evidence per harness x model pair (the supervisor decides)
 """
 import argparse
 import json
@@ -32,6 +33,29 @@ def cmd_inspect(args, parser):
         print(json.dumps(out, indent=2))
     else:
         print("\n\n".join(inspectors.format_snapshot(s) for s in (out if args.all else [out])))
+    return 0
+
+
+def cmd_recommend(args):
+    from fleetlib import recommend
+    try:
+        needs = recommend.parse_needs(args.needs or "")
+        registry = recommend.load_registry()
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    if registry is None:
+        print("ERROR: no providers.json found (searched $FLEET_PROVIDERS, ./.fleet/, ~/.fleet/). "
+              "Run /fleet-init or copy config/providers.example.json.", file=sys.stderr)
+        return 1
+    import ledger  # scripts/ledger.py: the same rows and ledger path `ledger.py summary` reads
+    _, rows = ledger.load_rows()
+    ranked = recommend.recommend(args.task_type, needs, args.text, registry, rows, os.getcwd())
+    if args.json:
+        print(json.dumps(recommend.to_json(ranked, task_type=args.task_type, needs=needs, text=args.text),
+                         indent=2, ensure_ascii=False))
+    else:
+        print(recommend.format_table(ranked, task_type=args.task_type, needs=needs, text=args.text))
     return 0
 
 
@@ -259,6 +283,11 @@ def main(argv=None):
     ins.add_argument("--all", action="store_true", help="codex, grok, claude and the other registry providers")
     ins.add_argument("--refresh", action="store_true", help="ignore the 24 h cache")
     ins.add_argument("--json", action="store_true", help="print the snapshot(s) as JSON")
+    rc = sub.add_parser("recommend", help="fit-check evidence per harness x model pair; you decide")
+    rc.add_argument("--task-type", required=True, help="implement, tests, refactor, ...")
+    rc.add_argument("--needs", help="comma list: mcp:<name>, tool:<name>, skill:<name>, model:<id>, context:<tokens>")
+    rc.add_argument("--text", help="the task, echoed in the output (never parsed for needs)")
+    rc.add_argument("--json", action="store_true")
     st = sub.add_parser("start", help="start a live worker")
     st.add_argument("--provider", required=True)
     brief = st.add_mutually_exclusive_group(required=True)
@@ -319,7 +348,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     handlers = {"start": cmd_start, "pilot": cmd_pilot, "status": cmd_status, "whoami": cmd_whoami,
                 "counts": cmd_counts, "send": cmd_send, "inbox": cmd_inbox, "ask": cmd_ask, "who": cmd_who,
-                "set": cmd_set, "watch": cmd_watch, **controls}
+                "set": cmd_set, "watch": cmd_watch, "recommend": cmd_recommend, **controls}
     if args.command in handlers:
         return handlers[args.command](args)
     if args.command == "version":
