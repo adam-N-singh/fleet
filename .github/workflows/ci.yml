@@ -23,13 +23,16 @@ jobs:
             skills/fleet-delegation/scripts/adapters/*.sh \
             skills/fleet-delegation/scripts/lib/*.sh \
             tests/test_dispatch.sh \
-            tests/test_launcher.sh
+            tests/test_launcher.sh \
+            tests/test_install_codex_mcp.sh
       - name: Python unit tests
         run: pytest tests/ -q
       - name: Dispatch integration tests (stub CLIs)
         run: bash tests/test_dispatch.sh
       - name: Launcher tests (Python resolution, fleet-run.cmd)
         run: bash tests/test_launcher.sh
+      - name: Codex MCP installer tests (temp HOME; install.sh and, with pwsh, install.ps1)
+        run: bash tests/test_install_codex_mcp.sh
 
   test-windows:
     runs-on: windows-latest

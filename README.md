@@ -195,12 +195,20 @@ git clone https://github.com/adam-N-singh/fleet.git && cd fleet
 ./install.sh antigravity    # -> ~/.gemini/antigravity/skills/fleet-delegation
 ./install.sh --dir <path>   # any other agent's skills directory
 ./install.sh <target> --project   # project-level instead of user-level
+./install.sh codex --codex-mcp    # also register the fleet MCP server in ~/.codex/config.toml
 ```
+
+`--codex-mcp` (`-CodexMcp` in PowerShell) is opt-in: it backs up
+`~/.codex/config.toml` to `config.toml.bak-<timestamp>`, then appends a
+`[mcp_servers.fleet]` table pointing at the installed `fleet.py`, only when no
+such table exists. Without the flag the installers never touch your Codex
+config. The fleet server lists tools only for fleet-launched workers or with an
+explicit `FLEET_AGENT`.
 
 **Windows:** PowerShell doesn't execute `.sh` files (it opens them in your
 editor). Either run the bash installer through Git Bash — `bash ./install.sh
 codex` — or use the native PowerShell installer: `.\install.ps1 codex`
-(same targets, `-Dir <path>`, `-Project`). Claude Code users can skip
+(same targets, `-Dir <path>`, `-Project`, `-CodexMcp`). Claude Code users can skip
 installers entirely: `/plugin marketplace add <path-or-repo>` works with a
 local folder path. Runtime requirements on Windows: Git for Windows (the
 skill's scripts run under Git Bash at dispatch time) and Python on PATH —
