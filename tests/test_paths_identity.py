@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from fleetlib import paths
-from fleetlib.identity import Identity, IdentityError, current_identity
+from fleetlib.identity import Identity, IdentityError, current_identity, identify
 
 
 def _git(*args, cwd):
@@ -171,3 +171,36 @@ def test_worker_role_wins_over_grok_markers():
     env = {"FLEET_ROLE": "worker", "FLEET_AGENT": "grok-2", "FLEET_SUPERVISOR": "claude-707a",
            "GROK_SESSION_ID": "g", "GROK_HOOK_EVENT": "post_tool_use", "CLAUDE_CODE_SESSION_ID": SID}
     assert current_identity(env) == Identity("grok-2", "worker", "claude-707a")
+
+
+@pytest.mark.parametrize("env,fallback,want", [
+    ({"FLEET_ROLE": "worker", "FLEET_AGENT": "codex-1", "FLEET_SUPERVISOR": "claude-707a",
+      "GROK_SESSION_ID": "g", "CLAUDE_CODE_SESSION_ID": SID},
+     "beef", (Identity("codex-1", "worker", "claude-707a"), "FLEET_ROLE")),
+    ({"FLEET_ROLE": "worker"}, "beef",
+     (Identity("", "none", None), "invalid: FLEET_ROLE=worker but FLEET_AGENT is not set")),
+    ({"FLEET_ROLE": "worker", "FLEET_AGENT": "../x"}, "beef", (Identity("", "none", None), "invalid FLEET_AGENT")),
+    ({"GROK_HOOK_EVENT": "x", "FLEET_AGENT": "boss", "CLAUDE_CODE_SESSION_ID": SID, "CLAUDECODE": "1"},
+     "beef", (Identity("", "none", None), "GROK")),
+    ({"FLEET_AGENT": "boss", "CLAUDE_CODE_SESSION_ID": SID}, "beef",
+     (Identity("boss", "supervisor", None), "FLEET_AGENT")),
+    ({"FLEET_AGENT": "a b"}, "beef", (Identity("", "none", None), "invalid FLEET_AGENT")),
+    # The environment's session id wins over the caller's (the payload's changes on /clear).
+    ({"CLAUDE_CODE_SESSION_ID": SID, "CLAUDECODE": "1"}, "beef1234",
+     (Identity("claude-707a", "supervisor", None), "CLAUDE_CODE_SESSION_ID")),
+    ({"CLAUDE_CODE_SESSION_ID": "../bad", "CLAUDECODE": "1"}, "beef1234",
+     (Identity("claude-beef", "supervisor", None), "src")),
+    ({"CLAUDECODE": "1"}, "../bad", (Identity("supervisor", "supervisor", None), "CLAUDECODE")),
+    ({"CLAUDECODE": "1"}, None, (Identity("supervisor", "supervisor", None), "CLAUDECODE")),
+    ({}, None, (Identity("", "none", None), "")),
+])
+def test_identify_order(env, fallback, want):
+    """identity.identify, shared by the MCP server and the hooks."""
+    assert identify(env, lambda: fallback, "src") == want
+
+
+def test_identify_asks_for_the_fallback_only_when_needed():
+    def boom():
+        raise AssertionError("fallback read although the environment decided")
+    assert identify({"CLAUDE_CODE_SESSION_ID": SID}, boom)[1] == "CLAUDE_CODE_SESSION_ID"
+    assert identify({"FLEET_AGENT": "boss"}, boom)[1] == "FLEET_AGENT"

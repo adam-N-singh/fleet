@@ -36,7 +36,7 @@ from typing import Any, BinaryIO, Callable, Mapping
 
 from . import VERSION, commands
 from .bus import Bus, SendRefused
-from .identity import NO_IDENTITY, PID, Identity, IdentityError, current_identity, valid_session_id
+from .identity import NO_IDENTITY, PID, Identity, IdentityError, identify, valid_session_id
 from .paths import NotInRepo, bus_root, session_file
 from .pilot import StartRefused
 
@@ -47,7 +47,6 @@ POLL = 1.0     # seconds between looks for the session file, while it is awaited
 DRAIN = 5.0    # at EOF, how long in-flight tool calls get to finish
 UNIDENTIFIED = ("this Claude Code session couldn't be identified (no CLAUDE_CODE_SESSION_ID and no "
                 "session file for CLAUDE_PID), so you act as 'supervisor'")
-NONE = Identity("", "none", None)
 
 
 def _log(text: str) -> None:
@@ -76,36 +75,17 @@ def _session_from_file(pid: str) -> str | None:
 
 
 def resolve_identity(env: Mapping[str, str] | None = None) -> Resolved:
-    """This server's identity from its environment (see the module docstring).
-    Anything malformed fails closed, to role "none"."""
+    """This server's identity from its environment (see the module docstring),
+    by identity.identify, which the hooks use too: the session id behind
+    CLAUDE_PID is its fallback. Anything malformed fails closed, to role
+    "none". Until that file is found, a CLAUDECODE or no-signal answer isn't
+    final: the hooks write the file at the first prompt."""
     env = os.environ if env is None else env
-    try:
-        ident = current_identity(env)
-    except IdentityError as e:
-        return Resolved(NONE, f"invalid: {e}", True)
-    if ident.role == "worker":
-        if not re.fullmatch(NAME_PATTERN, ident.name):
-            return Resolved(NONE, "invalid FLEET_AGENT", True)
-        return Resolved(ident, "FLEET_ROLE", True)
-    if ident.role == "none":
-        return Resolved(ident, "GROK", True)
-    if env.get("FLEET_AGENT"):
-        if not re.fullmatch(NAME_PATTERN, ident.name):
-            return Resolved(NONE, "invalid FLEET_AGENT", True)
-        return Resolved(ident, "FLEET_AGENT", True)
-    sid = valid_session_id(env.get("CLAUDE_CODE_SESSION_ID"))
-    if sid:
-        return Resolved(current_identity({}, session_id=sid), "CLAUDE_CODE_SESSION_ID", True)
-    awaiting = False
     pid = (env.get("CLAUDE_PID") or "").strip()
-    if PID.fullmatch(pid):
-        sid = _session_from_file(pid)
-        if sid:
-            return Resolved(current_identity({}, session_id=sid), "CLAUDE_PID", True)
-        awaiting = True
-    if env.get("CLAUDECODE") == "1":
-        return Resolved(Identity("supervisor", "supervisor", None), "CLAUDECODE", not awaiting)
-    return Resolved(NONE, "", not awaiting)
+    by_pid = PID.fullmatch(pid) is not None
+    ident, source = identify(env, (lambda: _session_from_file(pid)) if by_pid else None, "CLAUDE_PID")
+    awaiting = by_pid and source in ("CLAUDECODE", "")
+    return Resolved(ident, source, not awaiting)
 
 
 # -- tools ---------------------------------------------------------------------------------

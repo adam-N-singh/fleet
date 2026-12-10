@@ -28,7 +28,7 @@ import sys
 from typing import Mapping
 
 from .bus import Bus, Message, _write_atomic
-from .identity import PID, Identity, IdentityError, current_identity, valid_session_id
+from .identity import PID, Identity, identify, valid_session_id
 from .paths import NotInRepo, bus_root, session_file
 
 EVENTS = {"post-tool-use": "PostToolUse", "user-prompt-submit": "UserPromptSubmit",
@@ -60,10 +60,25 @@ def _in_subagent(payload: dict) -> bool:
     return bool(payload.get("agent_id"))
 
 
+def _text(value: object) -> str:
+    """A message field as text. The bus doesn't type-check what a file in
+    from-<sender>/ carries: None is "", any other non-string its JSON."""
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return ""
+    try:
+        return json.dumps(value)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
 def _entry(m: Message) -> str:
-    body = m.body if len(m.body) <= MAX_BODY else m.body[:MAX_BODY] + CUT
-    about = f"{m.kind}, id {m.id}" + (f", re {m.in_reply_to}" if m.in_reply_to else "")
-    head = f"from {m.sender} ({about}):"
+    body = _text(m.body)
+    body = body if len(body) <= MAX_BODY else body[:MAX_BODY] + CUT
+    reply = _text(m.in_reply_to)
+    about = f"{_text(m.kind)}, id {m.id}" + (f", re {reply}" if reply else "")
+    head = f"from {_text(m.sender)} ({about}):"
     return f"{RELAY} {head}\n{body}" if m.for_user else f"{head}\n{body}"
 
 
@@ -71,21 +86,30 @@ def inbox_context(payload: dict, ident: Identity, bus: Bus, event: str) -> dict 
     """The supervisor's unread messages as `event`'s additionalContext, oldest
     first. At most MAX_MESSAGES are shown and marked read; the rest stay unread
     behind a `+<n> more (fleet_inbox)` line. None for anyone but a supervisor,
-    inside a subagent, when the bus root has no agents/, or with nothing unread."""
+    inside a subagent, when the bus root has no agents/, or with nothing unread.
+
+    Each entry's text is built before anything is marked read, so a malformed
+    message can't fail the call after the batch was acked; then only the
+    messages this call acked are shown (a concurrent fleet_inbox may take
+    some). A message with an id the bus never writes (not a string) is left
+    unread for fleet_inbox. What remains: the process failing to write stdout,
+    or the hook timeout killing it, after the ack. That narrow window is
+    accepted; fleet_inbox with unread_only=false shows those messages again."""
     if ident.role != "supervisor" or _in_subagent(payload):
         return None
     if not (bus.root / "agents").is_dir() or not bus.has_unread(ident.name):
         return None
     unread = bus.fetch(ident.name)
     first = unread[:MAX_MESSAGES]
-    claimed = set(bus.ack(ident.name, [m.id for m in first]))
-    shown = [m for m in first if m.id in claimed]   # another reader may have taken some
+    entries = {m.id: _entry(m) for m in first if isinstance(m.id, str)}
+    claimed = set(bus.ack(ident.name, list(entries)))
+    shown = [entries[mid] for mid in entries if mid in claimed]
     if not shown:
         return None
     n = len(shown)
     parts = [f"fleet: {n} new message{'' if n == 1 else 's'} on the bus (now marked read; "
              f"fleet_inbox with unread_only=false shows {'it' if n == 1 else 'them'} again)"]
-    parts += [_entry(m) for m in shown]
+    parts += shown
     if len(unread) > MAX_MESSAGES:
         parts.append(f"+{len(unread) - MAX_MESSAGES} more (fleet_inbox)")
     return _output(event, "\n\n".join(parts))
@@ -110,6 +134,15 @@ def agent_reminder(payload: dict, ident: Identity) -> dict | None:
     return _output("PreToolUse", REMINDER)
 
 
+def identity(payload: dict, env: Mapping[str, str]) -> Identity:
+    """Who this hook call is for, resolved as the MCP server resolves itself
+    (identity.identify), with the payload's session id as the fallback the
+    server takes from the by-pid file: so the inbox read here is the one the
+    server's workers write to. The environment's CLAUDE_CODE_SESSION_ID wins
+    over the payload's, which changes on /clear while the server's doesn't."""
+    return identify(env, lambda: payload.get("session_id"), "session_id")[0]
+
+
 def record_session(payload: dict, env: Mapping[str, str]) -> None:
     """Write payload["session_id"] to session_file(CLAUDE_PID), where the MCP
     server looks when it has no CLAUDE_CODE_SESSION_ID; only when the file
@@ -119,10 +152,7 @@ def record_session(payload: dict, env: Mapping[str, str]) -> None:
     pid = (env.get("CLAUDE_PID") or "").strip()
     if not sid or not PID.fullmatch(pid):
         return
-    try:
-        if current_identity(env, session_id=sid).role != "supervisor":
-            return
-    except IdentityError:
+    if identity(payload, env).role != "supervisor":
         return
     path = session_file(pid)
     line = sid + "\n"
@@ -157,14 +187,8 @@ def run(event: str, raw: bytes) -> dict | None:
         raise ValueError(f"hook input is not JSON ({e})") from None
     if not isinstance(payload, dict):
         raise ValueError("hook input is not a JSON object")
-    sid = valid_session_id(payload.get("session_id"))
-    if not sid:
-        return None
     env = os.environ
-    try:
-        ident = current_identity(env, session_id=sid)
-    except IdentityError:
-        return None
+    ident = identity(payload, env)
     if ident.role != "supervisor":
         return None
     try:

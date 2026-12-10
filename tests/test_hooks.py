@@ -230,6 +230,57 @@ def test_subagent_tool_call_leaves_inbox_unread(fx):
                                                                      "PostToolUse"))
 
 
+def _shown(proc) -> str:
+    """The hook's additionalContext, or "" when it printed nothing."""
+    assert proc.returncode == 0, proc.stderr
+    return context(json.loads(proc.stdout)) if proc.stdout.strip() else ""
+
+
+def test_malformed_message_does_not_swallow_the_batch(fx):
+    """A file in from-<sender>/ can carry any JSON for its fields. Its text is
+    built before anything is marked read, so it can't take the rest of the
+    batch down with it: nothing is acked without being in the output."""
+    bus = fx.bus()
+    good = bus.post(CODEX, "supervisor", "the real report")[0]
+    folder = bus.root / "inbox" / SUP / "from-codex-1"
+    planted = []
+    for n, body in enumerate((None, 42), start=1):
+        mid = f"{int(good.id[:20]) + n:020d}-beef"                    # sorted after the good one
+        record = json.loads(good.to_json()) | {"id": mid, "body": body}
+        (folder / f"{mid}.json").write_text(json.dumps(record), encoding="utf-8")
+        planted.append(mid)
+    text = _shown(fx.run("post-tool-use", payload()))
+    acked = {p.stem for p in (bus.root / "inbox" / SUP / "read").glob("*.json")}
+    assert sorted(m for m in acked if m not in text) == []              # nothing acked unseen
+    assert "the real report" in text and good.id in acked
+    assert "\n42" in text                                               # a number shows as JSON
+    assert acked | {m.id for m in bus.fetch(SUP)} == {good.id, *planted}
+
+
+def test_hook_and_server_agree_on_supervisor_name(fx, home):
+    """Workers' FLEET_SUPERVISOR is the MCP server's name and the hooks read
+    that inbox, so both resolve it the same way: the environment's
+    CLAUDE_CODE_SESSION_ID (kept across /clear) before the payload's session id."""
+    from fleetlib import mcp_server
+    bus = fx.bus()
+    cases = [
+        # after /clear: the payload carries a new session id, the process env the old one
+        ({"CLAUDE_CODE_SESSION_ID": "aaaa1111-0000", "CLAUDE_PID": "4242"}, "bbbb2222-0000", "claude-aaaa"),
+        # only the payload's: the hook records it for the server under CLAUDE_PID
+        ({"CLAUDE_PID": "5151"}, "cccc3333-0000", "claude-cccc"),
+    ]
+    for extra, sid, want in cases:
+        env, p = fx.env(**extra), payload(session_id=sid)
+        bus.post(Identity("codex-1", "worker", want), "supervisor", f"for {want}")
+        text = _shown(fx.run("post-tool-use", p, env))
+        server = mcp_server.resolve_identity(env).ident
+        assert (server.name, server.role) == (want, "supervisor")
+        assert f"for {want}" in text, text
+        assert hooks.identity(p, env) == server
+    # record_session still writes the payload's session id, as before.
+    assert fx.by_pid("4242").read_text(encoding="utf-8") == "bbbb2222-0000\n"
+
+
 def test_unread_check_lists_without_parsing(fx):
     bus = fx.bus()
     inbox = bus.root / "inbox" / SUP
