@@ -185,6 +185,9 @@ if ($CodexMcp) {
     }
     $PyExe = Get-FleetPython
     if (-not $PyExe) { Write-Error "-CodexMcp needs Python >= 3.10 (tried FLEET_PYTHON, python3, python, py -3)" }
+    # -Project and a relative -Dir install under the cwd; the global Codex
+    # config needs an absolute path.
+    $CodexDest = (Resolve-Path -LiteralPath $CodexDest).ProviderPath
     $FleetPy = Join-Path $CodexDest "scripts\fleet.py"
     & $PyExe (Join-Path $Src "scripts\install_codex_mcp.py") --python $PyExe --fleet-py $FleetPy
     if ($LASTEXITCODE -ne 0) { Write-Error "could not update ~\.codex\config.toml" }

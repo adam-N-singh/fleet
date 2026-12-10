@@ -51,3 +51,6 @@ jobs:
       - name: Launcher tests (Python resolution, fleet-run.cmd, cmd.exe)
         shell: bash
         run: bash tests/test_launcher.sh
+      - name: Codex MCP installer tests (temp HOME, Git Bash; install.sh and install.ps1)
+        shell: bash
+        run: bash tests/test_install_codex_mcp.sh

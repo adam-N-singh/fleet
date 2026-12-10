@@ -66,7 +66,7 @@ cmd = unescape(re.search(r'^command = "((?:[^"\\]|\\.)*)"', body, re.M).group(1)
 args = re.search(r'^args = \[(.*)\]', body, re.M).group(1)
 items = [unescape(a) for a in re.findall(r'"((?:[^"\\]|\\.)*)"', args)]
 print(int(os.path.isfile(cmd)), int(os.path.isfile(items[0])), len(items), items[1],
-      int(os.path.isabs(cmd)), os.path.basename(items[0]))
+      int(os.path.isabs(cmd)), os.path.basename(items[0]), int(os.path.isabs(items[0])))
 PYEOF
 check_table() { $PY "$(native "$CHECK_PY")" "$(native "$1")" | tr -d '\r'; }
 
@@ -90,7 +90,7 @@ else
 fi
 case "$(cat "$CFG")" in "$OTHER"*) pass "original bytes are a prefix of the new file" ;; *) fail "original bytes are a prefix of the new file" ;; esac
 if grep -q '^env\|\.env\]' "$CFG"; then fail "no env table is written"; else pass "no env table is written"; fi
-expect_eq "$(check_table "$CFG")" "1 1 2 mcp 1 fleet.py" \
+expect_eq "$(check_table "$CFG")" "1 1 2 mcp 1 fleet.py 1" \
   "command names an existing absolute interpreter; args[0] an existing fleet.py; args[1] is mcp"
 # args[0] is the installed copy (under the codex skills dir), not the checkout.
 case "$(grep '^args = \["[^"]*fleet' "$CFG" | head -1)" in
@@ -129,7 +129,22 @@ run_sh "$H" codex --codex-mcp >/dev/null 2>&1
 expect_eq "$(count_headers "$H/.codex/config.toml")" "1" "missing config.toml: created with the fleet table"
 expect_eq "$(grep -c '^\[' "$H/.codex/config.toml")" "1" "missing config.toml: only the snippet"
 expect_eq "$(count_baks "$H")" "0" "missing config.toml: no backup"
-expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py" "missing config.toml: paths are valid"
+expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py 1" "missing config.toml: paths are valid"
+
+# --project and a relative --dir install to a cwd-relative dir; the global
+# config must still get an absolute fleet.py path.
+run_sh_in() {  # HOME CWD ARGS...
+  local h="$1" d="$2"; shift 2
+  ( cd "$d" && HOME="$h" USERPROFILE="$(native "$h")" bash "$ROOT/install.sh" "$@" 2>&1 )
+}
+H="$(new_home sh6)"; CW="$WORK/cwd6"; mkdir -p "$CW"
+run_sh_in "$H" "$CW" codex --project --codex-mcp >"$WORK/out6" 2>&1; rc=$?
+expect_eq "$rc" "0" "install.sh codex --project --codex-mcp succeeds"
+expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py 1" "--project: args[0] is absolute and exists"
+H="$(new_home sh7)"; CW="$WORK/cwd7"; mkdir -p "$CW"
+run_sh_in "$H" "$CW" --dir rel/skills --codex-mcp >"$WORK/out7" 2>&1; rc=$?
+expect_eq "$rc" "0" "install.sh --dir <relative> --codex-mcp succeeds"
+expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py 1" "relative --dir: args[0] is absolute and exists"
 
 # ---------- install.ps1 -------------------------------------------------------
 
@@ -157,7 +172,22 @@ else
   else
     fail "ps1: other servers' tables are intact"
   fi
-  expect_eq "$(check_table "$CFG")" "1 1 2 mcp 1 fleet.py" "ps1: command and args[0] name existing files"
+  expect_eq "$(check_table "$CFG")" "1 1 2 mcp 1 fleet.py 1" "ps1: command and args[0] name existing files"
+
+  run_ps_in() {  # HOME CWD ARGS...
+    local h="$1" d="$2"; shift 2
+    ( cd "$d" && HOME="$h" USERPROFILE="$(native "$h")" "$PWSH" -NoProfile -ExecutionPolicy Bypass \
+        -File "$(native "$ROOT/install.ps1")" "$@" 2>&1 )
+  }
+  H="$(new_home ps3)"; CW="$WORK/cwd8"; mkdir -p "$CW"
+  run_ps_in "$H" "$CW" codex -Project -CodexMcp >"$WORK/pout3" 2>&1; rc=$?
+  expect_eq "$rc" "0" "install.ps1 codex -Project -CodexMcp succeeds"
+  [ "$rc" = "0" ] || cat "$WORK/pout3"
+  expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py 1" "ps1 -Project: args[0] is absolute and exists"
+  H="$(new_home ps4)"; CW="$WORK/cwd9"; mkdir -p "$CW"
+  run_ps_in "$H" "$CW" -Dir rel/skills -CodexMcp >"$WORK/pout4" 2>&1; rc=$?
+  expect_eq "$rc" "0" "install.ps1 -Dir <relative> -CodexMcp succeeds"
+  expect_eq "$(check_table "$H/.codex/config.toml")" "1 1 2 mcp 1 fleet.py 1" "ps1 relative -Dir: args[0] is absolute and exists"
 
   H="$(new_home ps2)"; CFG="$H/.codex/config.toml"; cp "$CFG" "$WORK/ps2.before"
   run_ps "$H" codex >/dev/null 2>&1

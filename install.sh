@@ -132,6 +132,9 @@ if [[ "$CODEX_MCP" == "yes" ]]; then
   # PY may be two words ("py -3"), so it is expanded unquoted below.
   # shellcheck disable=SC2086
   PY_EXE="$($PY -c 'import sys; print(sys.executable)' | tr -d '\r')"
+  # --project and a relative --dir install under the cwd; the global Codex
+  # config needs an absolute path.
+  CODEX_DEST="$(cd "$CODEX_DEST" && pwd)"
   FLEET_PY="$CODEX_DEST/scripts/fleet.py"
   if [[ "${OS:-}" == "Windows_NT" ]] && command -v cygpath >/dev/null 2>&1; then
     FLEET_PY="$(cygpath -w "$FLEET_PY")"
