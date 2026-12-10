@@ -268,8 +268,10 @@ the vendor session stays in its history.
 The `MODE` and `WATCH` lines say which one is active; fleet never claims
 visibility that is not there. `FLEET_CODEX_MODE=private` /
 `FLEET_GROK_MODE=private` force the fallback. In either mode,
-`scripts/fleet-run.cmd watch` tails messages in a terminal (`watch --agent you`
-shows the ones meant for you).
+`scripts/fleet-run.cmd watch <name>` shows that worker's live activity (its events,
+not its inbox; add `--from-start` for the earlier ones; it ends when the worker
+finishes). `scripts/fleet-run.cmd watch` tails your own inbox, and
+`watch --agent you` shows the messages meant for you.
 
 ### Taking a session over
 

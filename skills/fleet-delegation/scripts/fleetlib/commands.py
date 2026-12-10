@@ -577,11 +577,73 @@ def iter_watch(ident: Identity, agent: str | None = None, *, poll: float = 0.5,
             yield format_watch_line(m)
 
 
+def format_event_line(name: str, ev: dict) -> str:
+    first = (str(ev.get("text") or "").splitlines() or [""])[0][:200]
+    ts = ev.get("ts")
+    ts = ts if isinstance(ts, (int, float)) else time.time()
+    return f"[fleet] {time.strftime('%H:%M:%S', time.localtime(ts))} {name} {ev.get('type', '?')}: {first}"
+
+
+def iter_watch_events(ident: Identity, name: str, *, poll: float = 0.5,
+                      stop: threading.Event | None = None, from_start: bool = False) -> Iterator[str]:
+    """Formatted lines for one worker's events.jsonl as it grows (its live
+    activity, not its inbox). A supervisor may name any worker; a worker only
+    itself. Starts at the end of the file unless from_start. Ends when `stop`
+    is set, or once the worker has finished and its remaining events are
+    printed. A missing file is waited for; a partly written last line is held
+    back until its newline arrives."""
+    if ident.role == "worker" and name != ident.name:
+        raise PermissionError("workers can only watch themselves")
+    bus = _bus()
+    _touch(bus, ident)
+    info, td = _locate(bus, name)
+    if info is None:
+        raise LookupError(f"unknown worker '{name}'")
+    if td is None:
+        raise LookupError(f"{name} has no live state (not a live worker)")
+    stop = stop or threading.Event()
+    path = td / "events.jsonl"
+    pos = 0
+    if not from_start and path.is_file():
+        pos = path.stat().st_size
+    pending = b""
+    while True:
+        finished = False
+        try:
+            finished = effective_status(read_state(td)) in TERMINAL
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
+            with open(path, "rb") as f:
+                f.seek(pos)
+                chunk = f.read()
+        except OSError:
+            chunk = b""
+        pos += len(chunk)
+        pending += chunk
+        while b"\n" in pending:
+            raw, pending = pending.split(b"\n", 1)
+            try:
+                ev = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if isinstance(ev, dict):
+                yield format_event_line(name, ev)
+        if finished and not chunk:
+            return
+        if stop.is_set():
+            return
+        stop.wait(poll)
+
+
 def watch(ident: Identity, agent: str | None = None, *, poll: float = 0.5,
           stop: threading.Event | None = None, out: TextIO | None = None,
-          from_start: bool = False) -> None:
-    """Print one line per message, flushed, until `stop` is set (CLI: Ctrl-C)."""
+          from_start: bool = False, name: str | None = None) -> None:
+    """Print one line per message (or, with `name`, per event of that worker),
+    flushed, until `stop` is set (CLI: Ctrl-C) or a watched worker finishes."""
     out = out or sys.stdout
-    for line in iter_watch(ident, agent, poll=poll, stop=stop, from_start=from_start):
+    lines = (iter_watch_events(ident, name, poll=poll, stop=stop, from_start=from_start) if name
+             else iter_watch(ident, agent, poll=poll, stop=stop, from_start=from_start))
+    for line in lines:
         out.write(line + "\n")
         out.flush()

@@ -207,8 +207,8 @@ one; set `"live": false` to keep a provider one-shot.
 - **Visible and joinable.** Sessions are meant to appear in the vendor app
   (Codex app; `grok dashboard`). The `DISPATCHED` block says which `MODE` is
   active: `shared` (visible in the vendor app) or `private` (a fallback; still
-  saved in the vendor's history and resumable, and `fleet watch <name>` tails
-  it). Never tell the user a session is visible when the block says `private`.
+  saved in the vendor's history and resumable, and `fleet-run.cmd watch <name>`
+  shows the worker's live activity, not its inbox). Never tell the user a session is visible when the block says `private`.
 - **Names and states.** Workers are named `<provider>-<n>` (`codex-1`).
   States: STARTING, RUNNING, IDLE (turn ended, session open), USER_ACTIVE
   (the user is in it), DONE, HANDED_OFF, and the failure states from

@@ -237,10 +237,10 @@ def cmd_watch(args):
         ident = current_identity()
         if ident.role == "none":
             raise IdentityError(NO_IDENTITY)
-        commands.watch(ident, args.agent, from_start=args.from_start)
+        commands.watch(ident, args.agent, from_start=args.from_start, name=args.name)
     except KeyboardInterrupt:
         return 0
-    except (IdentityError, NotInRepo, PermissionError) as e:
+    except (IdentityError, NotInRepo, PermissionError, LookupError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     return 0
@@ -379,9 +379,13 @@ def main(argv=None):
         p.add_argument("name")
         p.add_argument("--json", action="store_true")
         controls[op] = _control_handler(op)
-    wa = sub.add_parser("watch", help="print messages as they arrive (Ctrl-C to stop)")
-    wa.add_argument("--agent", help="another agent's inbox (not consumed), or 'you' for messages meant for the user")
-    wa.add_argument("--from-start", action="store_true", help="with --agent you: include earlier messages")
+    wa = sub.add_parser("watch", help="print messages as they arrive, or one worker's live activity (Ctrl-C to stop)")
+    wg = wa.add_mutually_exclusive_group()
+    wg.add_argument("name", metavar="NAME", nargs="?",
+                    help="tail this worker's live events (what it is doing; not an inbox); ends when it finishes")
+    wg.add_argument("--agent", help="another agent's inbox (not consumed), or 'you' for messages meant for the user")
+    wa.add_argument("--from-start", action="store_true",
+                    help="include earlier events (with NAME) or earlier messages (with --agent you)")
     wh = sub.add_parser("whoami", help="print this process's fleet identity")
     wh.add_argument("--bus", action="store_true", help="print the bus directory instead")
     wh.add_argument("--cwd", help="with --bus: the repo to find the bus for (default: here)")

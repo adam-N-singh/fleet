@@ -388,6 +388,88 @@ def test_watch_you_skips_history_by_default_and_prints_new(env, bus):
     assert "new" in out.getvalue() and "old" not in out.getvalue()
 
 
+def _events(td, *evs):
+    with open(td / "events.jsonl", "ab") as f:
+        for typ, text in evs:
+            f.write((json.dumps({"ts": time.time(), "type": typ, "text": text, "data": {}}) + "\n").encode())
+
+
+def test_watch_name_prints_events_appended_after_start(env, bus):
+    td = make_worker(env, bus)
+    _events(td, ("system", "old news"))
+    stop = threading.Event()
+    out = io.StringIO()
+    t = threading.Thread(target=commands.watch, args=(SUP, None),
+                         kwargs={"name": "codex-1", "poll": 0.05, "stop": stop, "out": out})
+    t.start()
+    time.sleep(0.3)
+    _events(td, ("agent_message", "first line\nsecond line"), ("tool", "x" * 300))
+    time.sleep(0.5)
+    stop.set()
+    t.join(5)
+    lines = out.getvalue().splitlines()
+    import re
+    assert re.match(r"^\[fleet\] \d\d:\d\d:\d\d codex-1 agent_message: first line$", lines[0])
+    assert lines[1].endswith("tool: " + "x" * 200)
+    assert "old news" not in out.getvalue()
+
+
+def test_watch_name_from_start_and_ends_when_finished(env, bus):
+    td = make_worker(env, bus, status="DONE")
+    _events(td, ("system", "old news"), ("turn_completed", "all done"))
+    lines = list(commands.iter_watch_events(SUP, "codex-1", poll=0.05, from_start=True))
+    assert len(lines) == 2 and "old news" in lines[0] and "all done" in lines[1]
+    # without from_start a finished worker ends at once with nothing printed
+    assert list(commands.iter_watch_events(SUP, "codex-1", poll=0.05)) == []
+
+
+def test_watch_name_waits_for_missing_file_and_partial_line(env, bus):
+    td = make_worker(env, bus)
+    stop = threading.Event()
+    got = []
+    t = threading.Thread(target=lambda: got.extend(
+        commands.iter_watch_events(SUP, "codex-1", poll=0.05, stop=stop, from_start=True)))
+    t.start()
+    time.sleep(0.2)
+    full = json.dumps({"ts": time.time(), "type": "system", "text": "whole", "data": {}})
+    with open(td / "events.jsonl", "ab") as f:
+        f.write(full[:10].encode())
+    time.sleep(0.3)
+    assert got == []
+    with open(td / "events.jsonl", "ab") as f:
+        f.write((full[10:] + "\n").encode())
+    time.sleep(0.4)
+    stop.set()
+    t.join(5)
+    assert len(got) == 1 and "system: whole" in got[0]
+
+
+def test_worker_may_watch_only_itself(env, bus):
+    td = make_worker(env, bus, status="DONE")
+    make_worker(env, bus, name="grok-1", status="DONE", adapter="grok")
+    _events(td, ("system", "mine"))
+    assert len(list(commands.iter_watch_events(worker_ident(), "codex-1", poll=0.05, from_start=True))) == 1
+    with pytest.raises(PermissionError):
+        next(commands.iter_watch_events(worker_ident(), "grok-1"))
+
+
+def test_watch_name_unknown_worker(env, bus):
+    with pytest.raises(LookupError, match="unknown worker 'nope'"):
+        next(commands.iter_watch_events(SUP, "nope"))
+
+
+def test_cli_watch_name_and_agent_conflict_and_help():
+    import subprocess
+    import sys
+    from conftest import SCRIPTS
+    fleet = str(SCRIPTS / "fleet.py")
+    r = subprocess.run([sys.executable, fleet, "watch", "codex-1", "--agent", "x"],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 2 and "not allowed with" in r.stderr
+    h = subprocess.run([sys.executable, fleet, "watch", "--help"], capture_output=True, text=True, timeout=30)
+    assert "NAME" in h.stdout
+
+
 def test_worker_watch_is_own_inbox_only(env, bus):
     make_worker(env, bus)
     with pytest.raises(PermissionError):
