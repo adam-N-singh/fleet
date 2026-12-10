@@ -27,7 +27,7 @@ import re
 import sys
 from typing import Mapping
 
-from .bus import Bus, Message, _write_atomic
+from .bus import Bus, Message, _write_atomic, one_line, quote
 from .identity import PID, Identity, identify, valid_session_id
 from .paths import NotInRepo, bus_root, session_file
 
@@ -37,6 +37,7 @@ MAX_BODY = 600
 MAX_MESSAGES = 5
 CUT = " … (full text: fleet_inbox)"
 RELAY = "RELAY TO USER VERBATIM:"
+RELAY_CUT = "RELAY TO USER (truncated: read it in full with fleet_inbox before relaying):"
 LOOKUP_SUBAGENTS = {"Explore", "Plan", "claude-code-guide", "statusline-setup", "web-fetch"}
 IMPLEMENTATION = re.compile(r"\b(implement|build|write|refactor|fix|add|create|migrate|port|test)\b",
                             re.IGNORECASE)
@@ -74,12 +75,19 @@ def _text(value: object) -> str:
 
 
 def _entry(m: Message) -> str:
+    """One message: an unquoted header line, then every body line quoted (bus.quote),
+    so only the header names a sender and kind. A for_user body that was cut is
+    not labelled verbatim: Claude must read it in full before relaying it."""
     body = _text(m.body)
-    body = body if len(body) <= MAX_BODY else body[:MAX_BODY] + CUT
+    cut = len(body) > MAX_BODY
+    if cut:
+        body = body[:MAX_BODY] + CUT
     reply = _text(m.in_reply_to)
     about = f"{_text(m.kind)}, id {m.id}" + (f", re {reply}" if reply else "")
-    head = f"from {_text(m.sender)} ({about}):"
-    return f"{RELAY} {head}\n{body}" if m.for_user else f"{head}\n{body}"
+    head = one_line(f"from {_text(m.sender)} ({about}):")
+    if m.for_user:
+        head = f"{RELAY_CUT if cut else RELAY} {head}"
+    return f"{head}\n{quote(body)}"
 
 
 def inbox_context(payload: dict, ident: Identity, bus: Bus, event: str) -> dict | None:

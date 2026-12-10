@@ -27,7 +27,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Iterator, TextIO
 
-from .bus import Bus, Message, SendRefused, SYSTEM_SENDER, USER_NAME
+from .bus import Bus, Message, SendRefused, SYSTEM_SENDER, USER_NAME, one_line, quote
 from .identity import NO_IDENTITY, Identity
 from .paths import bus_root, find_bash, runs_dir
 from .pilot import (LIVE_ADAPTERS, TERMINAL, SCRIPTS_DIR, StartRefused, _load_registry, format_status,
@@ -538,25 +538,42 @@ def start(ident: Identity, *, provider: str, brief_text: str, model: str | None 
 
 # -- watch ------------------------------------------------------------------------------
 
+WATCH_CHARS = 200
+
+
 def format_watch_line(m: Message) -> str:
-    first = (m.body.splitlines() or [""])[0][:200]
-    return (f"[fleet] {time.strftime('%H:%M:%S', time.localtime(m.ts))} "
-            f"{m.sender} → {m.to} ({m.kind}): {first}")
+    """Two lines for one message: an unquoted header (with "for_user" when it
+    is set), then the body's first line quoted and cut at WATCH_CHARS, ending
+    with how much was left out. It is a wake-up, not the message: the rest is
+    read with fleet_inbox."""
+    body = m.body if isinstance(m.body, str) else json.dumps(m.body)
+    lines = body.splitlines() or [""]
+    first = lines[0][:WATCH_CHARS]
+    if len(lines) > 1:
+        first += f" (+{len(lines) - 1} lines; read with fleet_inbox)"
+    elif len(lines[0]) > WATCH_CHARS:
+        first += f" (+{len(lines[0]) - WATCH_CHARS} chars; read with fleet_inbox)"
+    kind = f"{m.kind}, for_user" if m.for_user else f"{m.kind}"
+    head = one_line(f"[fleet] {time.strftime('%H:%M:%S', time.localtime(m.ts))} "
+                    f"{m.sender} → {m.to} ({kind}):")
+    return f"{head}\n{quote(first)}"
 
 
 def iter_watch(ident: Identity, agent: str | None = None, *, poll: float = 0.5,
                stop: threading.Event | None = None, from_start: bool = False) -> Iterator[str]:
     """Formatted lines for messages as they arrive. agent=None is the caller's
-    own inbox (consumed). A supervisor may name another agent's inbox (not
-    consumed) or "you": tail log.jsonl for messages meant for the user, acking
-    nothing and skipping history unless from_start."""
+    own inbox: a peek, so the hooks still push each message in full and
+    fleet_inbox still returns it; each message prints once per watch run. A
+    supervisor may name another agent's inbox (also not consumed) or "you":
+    tail log.jsonl for messages meant for the user, acking nothing and
+    skipping history unless from_start."""
     if ident.role == "worker" and agent not in (None, ident.name):
         raise PermissionError("workers can only watch their own inbox")
     bus = _bus()
     _touch(bus, ident)
     stop = stop or threading.Event()
     if agent in (None, ident.name):
-        for m in bus.watch(ident.name, poll=poll, ack=True, stop=stop):
+        for m in bus.watch(ident.name, poll=poll, ack=False, stop=stop):
             yield format_watch_line(m)
     elif agent == USER_NAME:
         seen: set[str] = set()

@@ -142,16 +142,24 @@ def _print_who(res):
     return "\n".join(lines)
 
 
+def _text(value):
+    return value if isinstance(value, str) else json.dumps(value)
+
+
 def _print_inbox(res):
-    return "\n".join(f"[{m['id']}] from {m['from']} ({m['kind']}"
-                     + (f", in reply to {m['in_reply_to']}" if m.get("in_reply_to") else "")
-                     + (", for the user" if m.get("for_user") else "") + f"):\n{m['body']}"
+    """One unquoted header line per message, every body line quoted (bus.quote)."""
+    from fleetlib.bus import one_line, quote
+    return "\n".join(one_line(f"[{m['id']}] from {m['from']} ({m['kind']}"
+                              + (f", in reply to {m['in_reply_to']}" if m.get("in_reply_to") else "")
+                              + (", for the user" if m.get("for_user") else "") + "):")
+                     + "\n" + quote(_text(m["body"]))
                      for m in res["messages"]) or "(no messages)"
 
 
 def _print_generic(res):
     if res.get("answer") is not None:
-        return f"answer from {res['from']}:\n{res['answer']}"
+        from fleetlib.bus import one_line, quote
+        return one_line(f"answer from {res['from']}:") + "\n" + quote(_text(res["answer"]))
     parts = []
     if "sent" in res:
         parts.append("sent " + ", ".join(res["sent"]))

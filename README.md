@@ -270,8 +270,9 @@ visibility that is not there. `FLEET_CODEX_MODE=private` /
 `FLEET_GROK_MODE=private` force the fallback. In either mode,
 `scripts/fleet-run.cmd watch <name>` shows that worker's live activity (its events,
 not its inbox; add `--from-start` for the earlier ones; it ends when the worker
-finishes). `scripts/fleet-run.cmd watch` tails your own inbox, and
-`watch --agent you` shows the messages meant for you.
+finishes). `scripts/fleet-run.cmd watch` tails your own inbox (a short wake-up
+per message; it marks nothing read), and `watch --agent you` shows the messages
+meant for you.
 
 ### Taking a session over
 

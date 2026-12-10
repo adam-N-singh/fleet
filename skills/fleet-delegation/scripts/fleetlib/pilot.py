@@ -33,7 +33,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Literal
 
-from .bus import SYSTEM_SENDER, USER_NAME, Bus, Message, SendRefused
+from .bus import SYSTEM_SENDER, USER_NAME, Bus, Message, SendRefused, one_line, quote
 from .drivers.base import WORKER_VARS, DriverError, WorkerSpec, without_session_vars, worker_env
 from .events import EventLog
 from .identity import NO_IDENTITY, Identity
@@ -100,8 +100,12 @@ def decide_delivery(st: WorkerState, msg: Message, *, now: float, driver_running
 
 
 def format_injection(msg: Message) -> str:
-    return (f'[fleet] from {msg.sender} ({msg.kind}; reply with fleet_send to "{msg.sender}"):\n'
-            f"{msg.body}")
+    """The text a worker's session gets for one message: the header on one
+    unquoted line, then every body line quoted (bus.quote), so a body can't
+    pass itself off as a message from the supervisor or the user."""
+    head = one_line(f'[fleet] from {msg.sender} ({msg.kind}; reply with fleet_send to "{msg.sender}"):')
+    body = msg.body if isinstance(msg.body, str) else json.dumps(msg.body)
+    return f"{head}\n{quote(body)}"
 
 
 # -- control files -------------------------------------------------------------------

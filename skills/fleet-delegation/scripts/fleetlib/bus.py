@@ -67,6 +67,20 @@ class Message:
         return cls(**d)
 
 
+def quote(text: str) -> str:
+    """A message body as text a model reads: every line prefixed "> ", an empty
+    line ">". Lines are split with str.splitlines(), so \\r, \\x0b, \\x0c,
+    \\x1c-\\x1e, \\x85, \\u2028 and \\u2029 count as breaks too. Rendered
+    messages then have exactly one unprefixed line, their header, and a body
+    can't forge a header or a relay block of its own."""
+    return "\n".join(f"> {line}" if line else ">" for line in (text.splitlines() or [""]))
+
+
+def one_line(text: str) -> str:
+    """A header made of message fields, kept on one line whatever a field holds."""
+    return " ".join(text.splitlines())
+
+
 def _env_int(name: str, default: int) -> int:
     try:
         return int(os.environ.get(name, default))
