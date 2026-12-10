@@ -190,7 +190,7 @@
       ],
       "context_window": 200000,
       "trust": "standard",
-      "notes": "Cursor CLI (cursor-agent -p, --force). Auth: cursor-agent login, or CURSOR_API_KEY for headless. context_window depends on the selected model — adjust to your default."
+      "notes": "DEPRECATED: Grok Build is now Cursor's CLI; use the grok adapter. Kept for installs that still have cursor-agent. Cursor CLI (cursor-agent -p, --force). Auth: cursor-agent login, or CURSOR_API_KEY for headless. context_window depends on the selected model — adjust to your default."
     },
     "copilot": {
       "enabled": false,

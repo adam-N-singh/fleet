@@ -151,6 +151,20 @@ def test_list_shows_live_and_effort(tmp_path, isolated_env):
     assert "live=false" in r.stdout and "effort=(cli default)" in r.stdout
 
 
+def test_list_marks_cursor_deprecated(tmp_path, isolated_env):
+    data = json.loads(json.dumps(MINIMAL))
+    data["providers"]["cur"] = {"enabled": True, "adapter": "cursor", "access": "subscription",
+                                "default_model": "", "cost": {"mode": "flat"}}
+    write_registry(tmp_path / ".fleet" / "providers.json", data)
+    r = run_tool("registry.py", "list", env=isolated_env, cwd=tmp_path)
+    assert r.returncode == 0
+    assert "DEPRECATED" in r.stdout and "grok" in r.stdout
+    # other adapters are not flagged
+    write_registry(tmp_path / ".fleet" / "providers.json", MINIMAL)
+    r = run_tool("registry.py", "list", env=isolated_env, cwd=tmp_path)
+    assert "DEPRECATED" not in r.stdout
+
+
 def test_list_shows_supervisor_rates(tmp_path, isolated_env):
     data = json.loads(json.dumps(MINIMAL))
     data["supervisor"] = {"model": "claude-fable-5", "input_per_mtok": 5,

@@ -161,6 +161,9 @@ def main():
                   f"max_workers={p.get('max_workers', 2)} trust={p.get('trust', 'standard')} "
                   f"live={'true' if p.get('live') is True else 'false'} "
                   f"effort={p.get('default_effort') or '(cli default)'}")
+            if p.get("adapter") == "cursor":
+                print("  DEPRECATED: Grok Build is now Cursor's CLI; use the grok adapter. "
+                      "The cursor adapter targets cursor-agent and is kept only for installs that still have it.")
             for k in ("strengths", "weaknesses"):
                 v = p.get(k)
                 if v:

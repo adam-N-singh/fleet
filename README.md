@@ -104,6 +104,13 @@ flat-rate subscriptions, so the per-token rung was never touched.
   after — turning self-cost baselines and dispatch overhead into measured
   numbers instead of estimates. A `review_after` date field
   flags providers whose access terms are scheduled to change.
+- **Live workers (Codex, Grok Build).** Instead of a fire-and-forget command,
+  a worker can be a live session the supervisor can message mid-task and wake
+  when it goes idle, that you can watch and join in the vendor's own app, and
+  that can message back (or ask you something, via the supervisor). Model and
+  effort are chosen per task and validated against what the harness actually
+  offers, and a **fit check** compares harness+model pairs (Claude included)
+  before substantial work is handed off. See [Live workers](#live-workers).
 - **Cascade fallback.** A rate-limited provider gets an automatic cooldown and
   the brief re-routes to the next capable provider; Claude absorbs the task
   itself only when no provider remains. No provider outage blocks the build.
@@ -232,7 +239,105 @@ Claude Code manual controls (other agents: just ask in natural language):
 
 - `/dispatch <task> [on <provider>]` — explicitly delegate (skips the rubric)
 - `/fleet-status [task-id]` — check workers across all providers
-- `/fleet-init` — create or refresh the provider registry
+- `/fleet-init` — create or refresh the provider registry (also records
+  each live provider's capabilities)
+
+`/dispatch` also takes a model and effort, and `/fleet-status` shows live
+workers with their state, activity and messages. See
+[Live workers](#live-workers).
+
+## Live workers
+
+Providers with `"live": true` in the registry (`codex` and `grok`; `/fleet-init`
+and the example file set it) start as **live sessions**: `fleet-dispatch.sh`
+(or the `fleet_start` MCP tool) starts a small detached *pilot* process that
+holds one vendor session open. The `DISPATCHED` block adds `NAME` (`codex-1`),
+`MODE` and `WATCH`. A provider with `"live": false` stays one-shot, and the
+one-shot path, its output and its tests are unchanged. There is **no always-on
+fleet service**: a pilot lives only while its worker does, survives the Claude
+session closing, and closes an IDLE worker after `FLEET_IDLE_TIMEOUT` (2 h);
+the vendor session stays in its history.
+
+### Where you can see and join a session
+
+| Harness | Shared mode (default) | Private mode (fallback) |
+|---|---|---|
+| Codex | The pilot connects to the Codex app-server daemon, so the thread appears in the Codex app and `codex agents`; turns you type there are seen by the pilot. | A private `codex app-server`; not in the app, but saved in Codex's history (`codex resume <id>`). |
+| Grok Build | The session runs on Grok's leader (`grok agent --leader stdio`) and is meant to show in `grok dashboard`. Whether your own typing there reaches the supervisor is **not yet confirmed** (see the live-verified note below). | A private `grok agent --no-leader stdio`; saved in Grok's history (`grok -r <id>`). |
+
+The `MODE` and `WATCH` lines say which one is active; fleet never claims
+visibility that is not there. `FLEET_CODEX_MODE=private` /
+`FLEET_GROK_MODE=private` force the fallback. In either mode,
+`scripts/fleet-run.cmd watch` tails messages in a terminal (`watch --agent you`
+shows the ones meant for you).
+
+### Taking a session over
+
+Open it in the vendor app and type. The pilot sees you active, holds the
+supervisor's messages to that worker (**you outrank Claude inside a worker**) and
+tells the supervisor; it resumes after `FLEET_USER_QUIET` (5 min) of silence, or
+as soon as you tell Claude to. To take a worker over for good, ask Claude to
+hand it off (`fleet_handoff`): fleet stops injecting, the task is ledgered as
+`handed-off`, and from then on it is your session.
+
+### Messaging
+
+Workers get four tools from the fleet MCP server (`fleet_send`, `fleet_inbox`,
+`fleet_ask`, `fleet_who`); the supervisor gets sixteen, including start, stop,
+interrupt, set model/effort, handoff and adopt. Workers can message but never
+start, stop or steer workers. Messages live on a file bus under
+`~/.fleet/bus/<project-key>/`, outside the repo. Claude Code sees worker
+messages through plugin hooks after each tool call and on each prompt (at most
+five at a time; the rest wait in `fleet_inbox`), and, when idle, through
+`Monitor` on `watch`. Hooks add about 0.3 s per tool call on Windows when
+there is nothing to show, are inert inside workers and subagents (so worker
+messages wait for the main conversation), and never block you ending a turn.
+Hop and rate limits (`FLEET_MAX_HOPS`, `FLEET_SEND_CAP`) stop message loops.
+
+How the plugin loads it: the fleet MCP server is declared inline in
+`.claude-plugin/plugin.json` (`mcpServers`) and launched through
+`launch/${OS:-posix}/fleet-mcp.cmd` (a batch launcher on Windows, a `#!/bin/sh`
+one elsewhere); the hooks are in `hooks/hooks.json`. The launcher caches the
+Python it verified in `~/.fleet/python-path` (delete the file to re-probe;
+`FLEET_PYTHON` overrides it).
+
+The server lists the supervisor tools only when it sees a positive signal that
+it is inside a supervising session (`FLEET_AGENT`, `CLAUDE_CODE_SESSION_ID`, the
+session file for `CLAUDE_PID`, or `CLAUDECODE=1`). Inside a Grok session, which
+gives MCP servers a bare environment, it lists no tools; a fleet-launched worker
+gets only the four worker tools. Workers launch without `CLAUDE*` (except
+`CLAUDE_CONFIG_DIR`) or `ORCA_*` variables and with `FLEET_ROLE=worker`.
+
+**Codex's own config is not touched by default.** `install.sh --codex-mcp`
+(`install.ps1 -CodexMcp`) opts in to registering the fleet server in
+`~/.codex/config.toml`; with it the server lists tools only for fleet-launched
+workers or with an explicit `FLEET_AGENT`.
+
+### Threat model
+
+Workers are cooperative but fallible, the same trust fleet already extends
+(they can edit the repo and run commands). The bus prevents accidents and casual
+forgery, not a determined hostile worker:
+
+- a worker's MCP server can only post with its injected identity, so it cannot
+  choose `from`;
+- the pilot re-checks `from` against the inbox drop a message came through and
+  drops mismatches with a `system` notice to the supervisor;
+- only messages from the supervisor's own channel, plus messages the pilot saw
+  you type, reset a message's hop count.
+
+Codex's `workspace-write` sandbox cannot reach the bus (it is outside the
+workspace). Grok workers have no filesystem sandbox, so a worker that
+deliberately writes bus files is out of scope, as is a worker that deliberately
+damages the repo today. Permissions are unchanged from one-shot mode: Codex
+`workspace-write` with no approvals; Grok permission requests auto-allowed
+exactly as `--always-approve` does, nothing broader. Approval requests are not
+forwarded to you.
+
+> **Live workers: live-verified status.** *PLACEHOLDER, to be filled in with the
+> results of the real-CLI run (Codex and Grok end to end, including visibility
+> in the vendor apps and whether Grok relays turns you type). Until then treat
+> live mode as stub- and protocol-tested only.*
 
 ## Configuration
 
@@ -251,6 +356,13 @@ Registry: `$FLEET_PROVIDERS` → `./.fleet/providers.json` →
 | `FLEET_ANTIGRAVITY_SANDBOX` | (unset) | Set to `1` to pass `--sandbox` to Antigravity workers |
 | `FLEET_LEDGER` | `.fleet-runs/ledger.jsonl` | Outcome ledger path |
 | `FLEET_PROVIDERS` | (search order above) | Explicit registry path |
+| `FLEET_PYTHON` | (probed) | Python interpreter for every fleet script, the MCP server and the hooks; wins over the cache in `~/.fleet/python-path` |
+| `FLEET_IDLE_TIMEOUT` | `7200` | Seconds an IDLE live worker may sit with no traffic before its pilot closes it |
+| `FLEET_USER_QUIET` | `300` | Seconds without your turns before a USER_ACTIVE worker takes supervisor messages again |
+| `FLEET_MAX_HOPS` | `6` | Reply-chain depth beyond which a message is not delivered |
+| `FLEET_SEND_CAP` / `FLEET_SEND_WINDOW` | `20` / `600` | Messages one worker may send per window (seconds) |
+| `FLEET_CODEX_MODE` / `FLEET_GROK_MODE` | (shared) | `private` forces the private-session fallback |
+| `FLEET_BUS` | `~/.fleet/bus/<project-key>` | Message bus directory |
 
 ## Per-provider setup notes
 
@@ -399,6 +511,7 @@ fleet/
 ├── .claude-plugin/{plugin.json, marketplace.json}
 ├── .github/workflows/ci.yml     shellcheck + pytest + dispatch integration tests
 ├── commands/{dispatch.md, fleet-status.md, fleet-init.md}
+├── hooks/hooks.json             inbox push (PostToolUse, UserPromptSubmit) + fit-check reminder
 ├── tests/
 │   ├── test_registry.py         resolution order, get/list/validate contract
 │   ├── test_parse_events.py     every adapter output format vs documented shapes
@@ -413,6 +526,9 @@ fleet/
     └── scripts/
         ├── fleet-dispatch.sh        provider-agnostic dispatcher
         ├── fleet-status.sh          provider-aware classification
+        ├── fleet.py, fleet-run.cmd  live-fleet CLI (start, send, watch, inspect, ...) and its Python-finding launcher
+        ├── fleetlib/                bus, pilots, Codex/Grok drivers, inspect, recommend, MCP server, hooks
+        ├── launch/                  per-OS launcher for the plugin's MCP server
         ├── registry.py              providers.json reader
         ├── parse_events.py          per-CLI output parsing (JSONL, NDJSON, object, text)
         ├── ledger.py                outcome tracking + summaries
@@ -424,7 +540,7 @@ fleet/
 Plus `install.sh` / `install.ps1` at the repo root — self-bootstrapping
 installers (they fetch the repo when piped from the web) with agent
 auto-detection. The
-`.claude-plugin/` and `commands/` directories are the Claude Code wrapper;
+`.claude-plugin/`, `commands/` and `hooks/` directories are the Claude Code wrapper;
 everything under `skills/` is the portable core.
 
 Extending to a new provider CLI = one adapter file + registry entry (contract

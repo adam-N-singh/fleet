@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fleet adapter: Cursor CLI (cursor-agent, print mode).
+# DEPRECATED: Grok Build is now Cursor's CLI; use the grok adapter. Kept for installs that still have cursor-agent.
 # Notes:
 # - Headless mode is cursor-agent -p "<prompt>" (print mode); the prompt
 #   is an ARGUMENT (CMD_STDIN=no).
