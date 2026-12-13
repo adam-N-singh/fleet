@@ -418,3 +418,97 @@ def test_move_pending_repoints_matching_unread_only(bus):
     got = bus.fetch("claude-bbbb")
     assert [(m.sender, m.to, m.body) for m in got] == [("codex-1", "claude-bbbb", "mine")]
     assert [m.body for m in bus.fetch("claude-707a")] == ["not mine"]
+
+
+# ---- pilot posts and the send cap (I4) -------------------------------------------------------
+
+def test_pilot_posts_skip_the_send_cap_but_not_the_workers_own(bus):
+    """The pilot's own posts on a worker's account (turn-end status) are not
+    capped and don't use the worker's allowance; the worker's own sends are."""
+    w = worker("codex-1")
+    for i in range(25):
+        bus.post(w, "supervisor", f"status {i}", kind="status", pilot=True)
+    for i in range(20):
+        bus.post(w, "grok-1", f"own {i}")
+    with pytest.raises(SendRefused, match="send cap 20"):
+        bus.post(w, "grok-1", "own 21")
+    assert len([m for m in bus.fetch("claude-707a") if m.kind == "status"]) == 25
+
+
+def test_pilot_posts_still_count_hops(bus, monkeypatch):
+    monkeypatch.setenv("FLEET_MAX_HOPS", "1")
+    m0 = bus.post(worker("grok-1"), "codex-1", "a")[0]
+    m1 = bus.post(worker("codex-1"), "grok-1", "b", in_reply_to=m0.id, pilot=True)[0]
+    assert m1.hops == 1
+    with pytest.raises(SendRefused, match="hop limit"):
+        bus.post(worker("grok-1"), "codex-1", "c", in_reply_to=m1.id, pilot=True)
+
+
+# ---- in-flight claims (I5) -------------------------------------------------------------------
+
+def test_take_is_exclusive_and_hides_the_message(bus):
+    m = bus.post(SUP, "codex-1", "steer this")[0]
+    assert bus.take("codex-1", m.id) is True
+    assert bus.take("codex-1", m.id) is False                 # one winner
+    assert bus.fetch("codex-1") == [] and not bus.has_unread("codex-1")
+    assert bus.ack("codex-1", [m.id]) == []                   # an inbox read / ask can't have it
+    assert bus.settle("codex-1", m.id) is True                # delivered: read/
+    assert [x.id for x in bus.fetch("codex-1", include_read=True)] == [m.id]
+    assert bus.settle("codex-1", m.id) is False
+
+
+def test_untake_and_recover_return_messages_unread(bus):
+    a = bus.post(SUP, "codex-1", "a")[0]
+    b = bus.post(worker("grok-1"), "codex-1", "b")[0]
+    assert bus.take("codex-1", a.id) and bus.take("codex-1", b.id)
+    assert bus.untake("codex-1", a.id) is True
+    assert [m.id for m in bus.fetch("codex-1")] == [a.id]
+    assert bus.recover("codex-1") == 1                         # what a pilot finds at start
+    assert [m.id for m in bus.fetch("codex-1")] == [a.id, b.id]
+    assert (bus.root / "inbox" / "codex-1" / "from-grok-1" / f"{b.id}.json").exists()
+    assert bus.recover("codex-1") == 0
+
+
+# ---- message ids (M7) ------------------------------------------------------------------------
+
+def _plant(bus, name, sender, fname, record):
+    d = bus.root / "inbox" / name / f"from-{sender}"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / fname).write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_ids_are_validated_before_globbing(bus):
+    m = bus.post(SUP, "codex-1", "x")[0]
+    for bad in ("*", "?" * 25, "../x", "", None, 42, m.id + "*"):
+        assert bus.ack("codex-1", [bad]) == [] and bus.hold("codex-1", [bad]) == []
+        assert bus.take("codex-1", bad) is False
+    assert [x.id for x in bus.fetch("codex-1")] == [m.id]
+
+
+def test_fetch_skips_files_with_bad_or_mismatched_ids(bus, capsys):
+    good = bus.post(SUP, "codex-1", "good")[0]
+    base = json.loads(good.to_json())
+    other = f"{int(good.id[:20]) + 1:020d}-beef"
+    _plant(bus, "codex-1", "claude-707a", f"{other}.json", base | {"id": 7})           # not a string
+    _plant(bus, "codex-1", "claude-707a", "nonsense.json", base | {"id": "nonsense"})  # bad pattern
+    third = f"{int(good.id[:20]) + 2:020d}-beef"
+    _plant(bus, "codex-1", "claude-707a", f"{third}.json", base | {"id": other})       # not its file name
+    dup_dir = "grok-1"
+    _plant(bus, "codex-1", dup_dir, f"{good.id}.json", base | {"from": dup_dir})       # duplicate id
+    got = bus.fetch("codex-1")
+    assert [m.id for m in got] == [good.id] and got[0].sender == "claude-707a"
+    err = capsys.readouterr().err
+    assert err.count("fleet: skipped") == 4 and "nonsense.json" in err and "duplicate" in err
+    # moved aside (and the supervisor told), so the next read neither meets nor warns about them
+    assert len(list((bus.root / "inbox" / "codex-1" / "rejected").glob("*.json"))) == 4
+    assert [m.id for m in bus.fetch("codex-1")] == [good.id] and capsys.readouterr().err == ""
+    assert sum("rejected a message in codex-1's inbox" in m.body for m in bus.fetch("claude-707a")) == 4
+    assert bus.ack("codex-1", [good.id]) == [good.id]
+
+
+def test_reserved_names_cannot_be_claimed(tmp_path):
+    b = Bus(tmp_path / "bus")
+    for name in ("you", "fleet", "all", "supervisor"):
+        with pytest.raises(ValueError, match="reserved"):
+            b.claim(name, {"role": "worker"})
+    assert b.claim("codex-1", {"role": "worker"})

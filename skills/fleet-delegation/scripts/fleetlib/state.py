@@ -11,7 +11,7 @@ import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from .bus import Bus, _replace_retry
+from .bus import RESERVED_NAMES, Bus, _replace_retry
 
 STATUSES = ("STARTING", "RUNNING", "IDLE", "DONE", "HANDED_OFF", "FAILED",
             "RATE_LIMITED", "AUTH_ERROR", "INCOMPLETE")
@@ -163,7 +163,9 @@ def claim_name(bus: Bus, provider: str, info: dict) -> str:
         n = int(next_name(bus, provider).rsplit("-", 1)[1])
         n = max(n, floor + 1)
         name = f"{provider}-{n}"
-        if bus.claim(name, info):
+        # Bus.claim refuses the reserved names (you, fleet, all, supervisor);
+        # a <provider>-<n> name can't be one, but never hand one out.
+        if name not in RESERVED_NAMES and bus.claim(name, info):
             return name
         floor = n
     raise RuntimeError(f"could not claim a {provider} worker name")

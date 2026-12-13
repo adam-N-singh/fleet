@@ -644,3 +644,164 @@ def test_start_records_supervisor_liveness(live):
     live.started()
     rec = live.bus.agents()[SUP]    # a refused start returns before this touch; see the agents() == {} tests
     assert rec["role"] == "supervisor" and before - 1 <= rec["last_seen"] <= time.time()
+
+
+# ---- exactly-once delivery to a worker (I5) ------------------------------------------------
+
+class _StubDriver:
+    """In-process stand-in that records what the pilot injects. `on_steer`
+    runs inside steer(), while the pilot holds the message."""
+
+    def __init__(self, running=True, steer_ok=True, on_steer=None):
+        self.running, self.alive, self.steer_ok, self.on_steer = running, True, steer_ok, on_steer
+        self.steered, self.started, self.interrupted, self.closed = [], [], 0, False
+
+    def start_turn(self, text, **kw):
+        self.started.append(text)
+        self.running = True
+        return "turn-x"
+
+    def steer(self, text):
+        if self.on_steer:
+            self.on_steer()
+        if self.steer_ok:
+            self.steered.append(text)
+        return self.steer_ok
+
+    def interrupt(self):
+        self.interrupted += 1
+
+    def close(self):
+        self.closed = True
+
+
+def _inproc(tmp_path, driver, status="RUNNING", **spec):
+    """A Pilot over a fresh bus and task dir, driven by hand (p._tick())."""
+    from fleetlib.pilot import Pilot
+    from fleetlib.state import WorkerState, write_state
+    bus = Bus(tmp_path / "bus")
+    bus.register("codex-1", {"role": "worker", "supervisor": SUP})
+    bus.register("grok-1", {"role": "worker", "supervisor": SUP})
+    td = tmp_path / "runs" / "t-codex-1"
+    td.mkdir(parents=True)
+    (td / "spec.json").write_text(json.dumps({"name": "codex-1", "bus_root": str(bus.root), "provider": "codex",
+                                              "adapter": "codex", "max_workers": 2, **spec}), encoding="utf-8")
+    now = time.time()
+    write_state(td, WorkerState(name="codex-1", task_id=td.name, provider="codex", adapter="codex", model="",
+                                effort="", model_source="cli default", effort_source="cli default",
+                                supervisor=SUP, status=status, started=now, updated=now, last_activity=now,
+                                turn_id="turn-0" if status == "RUNNING" else None))
+    p = Pilot(td)
+    p.st = read_state(td)
+    p.driver = driver
+    return p, bus, td
+
+
+def _ask(bus):
+    """What fleet_ask does from inside the worker's running turn."""
+    return bus.post(Identity("codex-1", "worker", SUP), "supervisor", "which port?", kind="question")[0]
+
+
+def test_answer_to_a_pending_ask_goes_to_the_ask_only(tmp_path):
+    d = _StubDriver(running=True)
+    p, bus, _ = _inproc(tmp_path, d)
+    q = _ask(bus)
+    a = bus.post(SUPERVISOR, "codex-1", "8080", kind="answer", in_reply_to=q.id)[0]
+    assert p._tick() is None
+    assert d.steered == [] and [m.id for m in bus.fetch("codex-1")] == [a.id]   # left for the ask
+    assert bus.ack("codex-1", [a.id]) == [a.id]                                 # the ask's poll claims it
+    assert p._tick() is None and d.steered == []
+
+
+def test_unclaimed_answer_after_the_ask_window_is_injected_once(tmp_path):
+    d = _StubDriver(running=True)
+    p, bus, _ = _inproc(tmp_path, d)
+    p.ask_window = 0.3
+    q = _ask(bus)
+    a = bus.post(SUPERVISOR, "codex-1", "8080", kind="answer", in_reply_to=q.id)[0]
+    assert p._tick() is None and d.steered == []
+    time.sleep(0.4)
+    p._tick()
+    p._tick()
+    assert d.steered == [format_injection(a)]
+    assert bus.fetch("codex-1") == [] and [m.id for m in bus.fetch("codex-1", include_read=True)] == [a.id]
+
+
+def test_steer_failure_leaves_the_message_unread(tmp_path):
+    d = _StubDriver(running=True, steer_ok=False)
+    p, bus, _ = _inproc(tmp_path, d)
+    m = bus.post(SUPERVISOR, "codex-1", "change course")[0]
+    assert p._tick() is None
+    assert [x.id for x in bus.fetch("codex-1")] == [m.id]
+    assert list((bus.root / "inbox" / "codex-1").glob("inflight/*.json")) == []
+    d.steer_ok = True
+    p._tick()
+    assert d.steered == [format_injection(m)] and bus.fetch("codex-1") == []
+
+
+def test_a_message_the_pilot_holds_is_not_returned_by_inbox(tmp_path):
+    seen = {}
+
+    def inbox_read():   # what commands.inbox / an ask's poll do, mid-steer
+        seen["fetch"] = [x.id for x in bus.fetch("codex-1")]
+        seen["ack"] = bus.ack("codex-1", [m.id])
+
+    d = _StubDriver(running=True, on_steer=inbox_read)
+    p, bus, _ = _inproc(tmp_path, d)
+    m = bus.post(SUPERVISOR, "codex-1", "steer")[0]
+    p._tick()
+    assert seen == {"fetch": [], "ack": []}
+    assert d.steered == [format_injection(m)]
+    assert [x.id for x in bus.fetch("codex-1", include_read=True)] == [m.id]
+
+
+def test_a_message_another_reader_took_is_not_injected(tmp_path, monkeypatch):
+    d = _StubDriver(running=True)
+    p, bus, _ = _inproc(tmp_path, d)
+    m = bus.post(SUPERVISOR, "codex-1", "steer")[0]
+    fetch = bus.fetch
+
+    def racing_fetch(name, **kw):   # the inbox read wins between the pilot's fetch and its claim
+        got = fetch(name, **kw)
+        bus.ack(name, [m.id])
+        return got
+
+    monkeypatch.setattr(p.bus, "fetch", racing_fetch)
+    p._tick()
+    assert d.steered == [] and d.started == []
+
+
+def test_wake_refused_by_rate_error_returns_the_message_unread(tmp_path):
+    from fleetlib.drivers.base import DriverError
+    p, bus, _ = _inproc(tmp_path, _RefusingDriver(DriverError("slow down", kind="rate")), status="IDLE")
+    m = bus.post(SUPERVISOR, "codex-1", "wake up")[0]
+    assert p._tick() == 1
+    assert [x.id for x in bus.fetch("codex-1")] == [m.id]
+    assert list((bus.root / "inbox" / "codex-1").glob("inflight/*.json")) == []
+
+
+def test_pilot_start_recovers_messages_left_in_flight(tmp_path):
+    """A pilot that died mid-delivery left a message in inflight/: the next
+    pilot for the worker puts it back in the inbox, unread, before anything."""
+    p, bus, td = _inproc(tmp_path, None, adapter="nope")
+    m = bus.post(SUPERVISOR, "codex-1", "half delivered")[0]
+    assert bus.take("codex-1", m.id)
+    p.st = None
+    p.run()                       # the driver can't be made: the pilot ends INCOMPLETE
+    assert [x.id for x in bus.fetch("codex-1")] == [m.id]
+    assert read_state(td).status == "INCOMPLETE"
+
+
+def test_turn_end_status_posts_are_not_capped(tmp_path, monkeypatch):
+    """I4: the pilot's own turn-end reports don't count against the worker."""
+    monkeypatch.setenv("FLEET_SEND_CAP", "3")
+    d = _StubDriver(running=True)
+    p, bus, _ = _inproc(tmp_path, d)
+    for i in range(5):
+        p._on_event({"type": "turn_completed", "text": f"done {i}", "data": {}})
+    assert [m.body for m in bus.fetch(SUP) if m.kind == "status"] == [f"done {i}" for i in range(5)]
+    w = Identity("codex-1", "worker", SUP)
+    for i in range(3):
+        bus.post(w, "grok-1", f"own {i}")
+    with pytest.raises(Exception, match="send cap 3"):
+        bus.post(w, "grok-1", "own 3")

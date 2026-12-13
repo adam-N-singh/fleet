@@ -30,11 +30,10 @@ from typing import Iterator, TextIO
 from .bus import Bus, Message, SendRefused, SYSTEM_SENDER, USER_NAME, one_line, quote
 from .identity import NO_IDENTITY, Identity
 from .paths import bus_root, find_bash, runs_dir
-from .pilot import (LIVE_ADAPTERS, TERMINAL, SCRIPTS_DIR, StartRefused, _load_registry, format_status,
-                    start_live, write_control)
+from .pilot import (LIVE_ADAPTERS, MAX_ASK_WAIT, TERMINAL, SCRIPTS_DIR, StartRefused, _load_registry,
+                    format_status, start_live, write_control)
 from .state import STATE_FILE, WorkerState, effective_status, pid_alive, read_state, write_state
 
-MAX_ASK_WAIT = 50
 ORPHAN_SECONDS = 900
 ASK_POLL = 0.2
 PENDING_NOTE = "the answer will arrive as a pushed message"

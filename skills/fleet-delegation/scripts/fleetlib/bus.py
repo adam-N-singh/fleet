@@ -4,6 +4,7 @@ Layout under the bus root:
   agents/<name>.json                       registry
   inbox/<name>/from-<sender>/<id>.json     unread (folder name must match "from")
   inbox/<name>/read|held|rejected/         acked / parked / forged
+  inbox/<name>/inflight/<id>.json          claimed by the worker's pilot while it injects
   log.jsonl, log.lock                      append-only log guarded by an exclusive lock
 
 Processes never share a handle: every write is tmp + os.replace, and the log
@@ -15,6 +16,7 @@ import contextlib
 import json
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -32,6 +34,9 @@ KINDS = {"message", "question", "answer", "status", "user", "system"}
 SYSTEM_SENDER = "fleet"
 USER_NAME = "you"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_ID_RE = re.compile(r"[0-9]{20}-[0-9a-f]{4}")   # what _next_id issues; nothing else is a message id
+# Names the bus gives a meaning of its own: never an agent's.
+RESERVED_NAMES = frozenset({USER_NAME, SYSTEM_SENDER, "all", "supervisor"})
 _LOCK_DEADLINE = 30.0
 
 
@@ -92,6 +97,12 @@ def _check_name(name: str) -> str:
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise ValueError(f"invalid agent name {name!r}")
     return name
+
+
+def valid_id(mid: object) -> bool:
+    """A message id as the bus issues it. Checked before an id reaches a glob
+    or a path, and on every message file read."""
+    return isinstance(mid, str) and _ID_RE.fullmatch(mid) is not None
 
 
 def _replace_retry(src: Path, dst: Path) -> bool:
@@ -200,9 +211,11 @@ class Bus:
             except ValueError:
                 continue
 
-    def _append_log(self, msg: Message, post_id: str) -> None:
+    def _append_log(self, msg: Message, post_id: str, pilot: bool = False) -> None:
         d = json.loads(msg.to_json())
         d["post"] = post_id  # shared by every recipient of one post() call
+        if pilot:
+            d["pilot"] = True   # posted by the worker's pilot, not the worker: off its send cap
         with open(self.root / "log.jsonl", "ab") as f:
             f.write(json.dumps(d, ensure_ascii=False).encode("utf-8") + b"\n")
 
@@ -228,8 +241,11 @@ class Bus:
         """Register `name` only if no agent has ever had it. Exactly one of
         several racing callers gets True. The file is complete before it
         appears: written to a temp file, then hard-linked into place (a link
-        fails when the name exists, unlike os.replace on Windows)."""
+        fails when the name exists, unlike os.replace on Windows). The
+        reserved names (you, fleet, all, supervisor) are never claimed."""
         _check_name(name)
+        if name in RESERVED_NAMES:
+            raise ValueError(f"{name!r} is a reserved bus name")
         dest = self.root / "agents" / f"{name}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(f".{name}.{os.getpid()}.{_token_hex(4)}.claim")
@@ -321,13 +337,13 @@ class Bus:
             raise SendRefused(f"unknown recipient '{to}'")
         return [to], for_user
 
-    def _deliver(self, msg: Message, post_id: str | None = None) -> str:
+    def _deliver(self, msg: Message, post_id: str | None = None, pilot: bool = False) -> str:
         """Lock must be held. Assigns the id, writes the inbox file, logs."""
         msg.id = self._next_id()
         _write_atomic(self.root / "inbox" / msg.to / f"from-{msg.sender}" / f"{msg.id}.json",
                       msg.to_json().encode("utf-8"))
         pid = post_id or msg.id
-        self._append_log(msg, pid)
+        self._append_log(msg, pid, pilot)
         return pid
 
     def _notify_supervisor(self, sender: Identity, text: str) -> None:
@@ -344,7 +360,10 @@ class Bus:
 
     def post(self, sender: Identity, to: str, body: str, kind: str = "message", *,
              task: str | None = None, in_reply_to: str | None = None,
-             for_user: bool = False) -> list[Message]:
+             for_user: bool = False, pilot: bool = False) -> list[Message]:
+        """pilot=True: the worker's pilot posting on the worker's account
+        (turn-end status, notices). Such posts skip the send cap and don't use
+        the worker's allowance; they still count hops."""
         _check_name(sender.name)
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
@@ -364,10 +383,11 @@ class Bus:
                         break
             if hops > max_hops:
                 refusal = f"hop limit {max_hops} reached"
-            elif not exempt:
+            elif not exempt and not pilot:
                 cutoff = time.time() - window
                 recent = len({e.get("post") or e.get("id") for e in self._log_entries()
-                              if e.get("from") == sender.name and e.get("ts", 0) > cutoff})
+                              if e.get("from") == sender.name and e.get("ts", 0) > cutoff
+                              and not e.get("pilot")})
                 if recent >= cap:
                     refusal = f"send cap {cap} per {window // 60} min reached"
             if refusal is None:
@@ -376,7 +396,7 @@ class Bus:
                     msg = Message(id="", ts=time.time(), sender=sender.name, to=r,
                                   kind=kind, body=body, task=task, in_reply_to=in_reply_to,
                                   hops=hops, for_user=for_user, broadcast=to == "all")
-                    post_id = self._deliver(msg, post_id)
+                    post_id = self._deliver(msg, post_id, pilot)
                     sent.append(msg)
         if refusal is not None:
             self._notify_supervisor(sender, f"message to '{to}' refused: {refusal}")
@@ -388,9 +408,17 @@ class Bus:
         return self.root / "inbox" / _check_name(name)
 
     def _find(self, name: str, mid: str) -> Path | None:
+        if not valid_id(mid):   # never glob a caller's string
+            return None
         for p in self._inbox(name).glob(f"from-*/{mid}.json"):
             return p
         return None
+
+    def _skip(self, name: str, path: Path, why: str) -> None:
+        """A message file no reader may act on: say so on stderr, then move it
+        to rejected/ (which tells the supervisor) so it isn't met again."""
+        print(f"fleet: skipped {path.parent.name}/{path.name} in {name}'s inbox: {why}", file=sys.stderr)
+        self._reject(name, path, why)
 
     def _reject(self, name: str, path: Path, why: str) -> None:
         dest = self._inbox(name) / "rejected" / f"{path.parent.name}__{path.name}"
@@ -426,7 +454,11 @@ class Bus:
         return False
 
     def fetch(self, name: str, *, include_read: bool = False) -> list[Message]:
+        """Unread messages (plus read/ ones with include_read), in id order. A
+        file whose id is not a bus id, isn't its own file name, or repeats an
+        id already met is skipped with a warning (and moved to rejected/)."""
         out: list[Message] = []
+        seen: set[str] = set()
         inbox = self._inbox(name)
         for p in sorted(inbox.glob("from-*/*.json")):
             folder = p.parent.name[len("from-"):]
@@ -444,13 +476,23 @@ class Bus:
             if msg.sender != folder:
                 self._reject(name, p, f"file in from-{folder} claims to be from {msg.sender}")
                 continue
+            if not valid_id(msg.id) or msg.id != p.stem:
+                self._skip(name, p, f"its id {msg.id!r} is not a message id matching its file name")
+                continue
+            if msg.id in seen:
+                self._skip(name, p, f"duplicate message id {msg.id}")
+                continue
+            seen.add(msg.id)
             out.append(msg)
         if include_read:
             for p in (inbox / "read").glob("*.json"):
                 try:
-                    out.append(Message.from_json(p.read_bytes()))
+                    msg = Message.from_json(p.read_bytes())
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
+                if valid_id(msg.id) and msg.id == p.stem and msg.id not in seen:
+                    seen.add(msg.id)
+                    out.append(msg)
         return sorted(out, key=lambda m: m.id)
 
     def _move(self, name: str, ids: list[str], sub: str) -> list[str]:
@@ -474,14 +516,57 @@ class Bus:
     def hold(self, name: str, ids: list[str]) -> list[str]:
         return self._move(name, list(ids), "held")
 
+    # A worker's pilot delivers a message exactly once: it takes the message
+    # (unread -> inflight/, exclusive, so no inbox read or ask can have it too),
+    # injects it, then settles it (-> read/) or, if the injection failed,
+    # untakes it (-> unread again). recover() untakes whatever a pilot left.
+    def take(self, name: str, mid: str) -> bool:
+        return bool(self._move(name, [mid], "inflight"))
+
+    def settle(self, name: str, mid: str) -> bool:
+        if not valid_id(mid):
+            return False
+        inbox = self._inbox(name)
+        (inbox / "read").mkdir(parents=True, exist_ok=True)
+        with self._lock():
+            return _claim(inbox / "inflight" / f"{mid}.json", inbox / "read" / f"{mid}.json")
+
+    def untake(self, name: str, mid: str) -> bool:
+        if not valid_id(mid):
+            return False
+        src = self._inbox(name) / "inflight" / f"{mid}.json"
+        try:
+            sender = _check_name(Message.from_json(src.read_bytes()).sender)
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        dest = self._inbox(name) / f"from-{sender}" / src.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock():
+            return _claim(src, dest)
+
+    def recover(self, name: str) -> int:
+        """Put every message left in flight back in the inbox, unread."""
+        return sum(self.untake(name, p.stem) for p in sorted((self._inbox(name) / "inflight").glob("*.json")))
+
     def held(self, name: str) -> list[Message]:
         out = []
         for p in (self._inbox(name) / "held").glob("*.json"):
             try:
-                out.append(Message.from_json(p.read_bytes()))
+                msg = Message.from_json(p.read_bytes())
             except (OSError, ValueError, KeyError, TypeError):
                 continue
+            if valid_id(msg.id):
+                out.append(msg)
         return sorted(out, key=lambda m: m.id)
+
+    def logged(self, mid: str) -> dict | None:
+        """The log entry of message `mid` (its first recipient's), or None."""
+        if not valid_id(mid):
+            return None
+        for e in self._log_entries():
+            if e.get("id") == mid:
+                return e
+        return None
 
     def release(self, name: str) -> int:
         n = 0

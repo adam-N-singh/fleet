@@ -53,6 +53,9 @@ STATUS_CHARS = 300      # of a finished turn's final text, in the status message
 START_WAIT = 15.0       # start_live waits this long for the session id
 STATE_WAIT = 5.0        # the pilot waits this long for start_live's state.json
 ERROR_STATUS = {"rate": "RATE_LIMITED", "auth": "AUTH_ERROR"}
+# The longest fleet_ask waits for its answer. For that long after a worker's
+# question, the pilot leaves an answer to it for the ask to collect.
+MAX_ASK_WAIT = 50
 
 Action = Literal["steer", "start_turn", "hold", "queue_wake", "drop"]
 
@@ -511,6 +514,7 @@ class Pilot:
         self.tick = max(0.02, _env_float("FLEET_PILOT_TICK", 0.5))
         self.quiet = _env_float("FLEET_USER_QUIET", 300)
         self.idle_timeout = _env_float("FLEET_IDLE_TIMEOUT", 7200)
+        self.ask_window = float(MAX_ASK_WAIT)
         self.events: queue.Queue = queue.Queue()
         self._log_lock = threading.Lock()
         self.st: WorkerState | None = None
@@ -536,9 +540,11 @@ class Pilot:
         return ev
 
     def _post(self, sender: Identity, body: str, kind: str) -> None:
+        """The pilot's own post (on the worker's account, the user's or
+        fleet's): off the worker's send cap, still hop-counted."""
         sup = self.st.supervisor
         try:
-            self.bus.post(sender, sup, body, kind, task=self.st.task_id)
+            self.bus.post(sender, sup, body, kind, task=self.st.task_id, pilot=True)
         except SendRefused as e:
             self.note("system", f"{kind} message to {sup} refused: {e.reason}")
         except (OSError, ValueError) as e:
@@ -584,6 +590,7 @@ class Pilot:
             return 2
         self.st = st
         st.pilot_pid = os.getpid()
+        self._recover()
         try:
             return self._run()
         except Exception as e:  # noqa: BLE001 - a pilot must leave a status behind
@@ -594,6 +601,17 @@ class Pilot:
         finally:
             if self.driver is not None:
                 self.driver.close()
+            self._recover()
+
+    def _recover(self) -> None:
+        """Messages a pilot took but never settled go back in the inbox, unread."""
+        try:
+            n = self.bus.recover(self.name)
+        except (OSError, ValueError) as e:
+            self.note("system", f"could not recover in-flight messages: {e}")
+            return
+        if n:
+            self.note("system", f"{n} in-flight message(s) returned to the inbox unread")
 
     def _run(self) -> int:
         s, st = self.spec, self.st
@@ -848,6 +866,8 @@ class Pilot:
         st = self.st
         wake_waiting = False
         for m in self.bus.fetch(self.name):
+            if self._awaited(m, now):
+                continue   # a fleet_ask in the worker's turn is waiting for exactly this
             forced = m.id in self.forced
             rule_msg = replace(m, sender=USER_NAME, broadcast=False) if forced else m
             running = self.driver.running
@@ -873,29 +893,45 @@ class Pilot:
                     self._system(f"{self.name}: wake queued: at cap. Your message starts its next turn "
                                  "when a worker slot frees.")
                 continue
+            # Take the message before injecting it: once taken, no inbox read or
+            # ask can have it too, and a message someone else took isn't injected.
+            if not self.bus.take(self.name, m.id):
+                continue
             text = format_injection(m)
             if action == "steer":
                 if not self.driver.steer(text):
+                    self.bus.untake(self.name, m.id)
                     break   # the turn ended underneath: decided again next tick
             else:
                 try:
                     st.turn_id = self.driver.start_turn(text)
                 except DriverError as e:
+                    self.bus.untake(self.name, m.id)
                     if e.kind in ERROR_STATUS:   # rate or auth: as for the brief's turn
                         return self._fail(e.kind, str(e))
                     self._wake_refused(m, e)
                     continue
                 st.status, st.last_activity, st.wake_queued = "RUNNING", time.time(), False
-            acked = self.bus.ack(self.name, [m.id])
+            settled = self.bus.settle(self.name, m.id)
             self.forced.discard(m.id)
             self.note("delivered", f"{m.id} from {m.sender} ({action})", id=m.id, sender=m.sender, how=action,
-                      acked=m.id in acked)
+                      acked=settled)
             if action == "start_turn" and self.bus.held(self.name):
                 self.bus.release(self.name)   # held peer messages can now steer the woken turn
         else:   # every message was decided: a wake still queued is one still waiting
             if not wake_waiting:
                 st.wake_queued = False
         return None
+
+    def _awaited(self, m: Message, now: float) -> bool:
+        """Whether `m` answers a question this worker asked less than the ask
+        window ago: its fleet_ask may still be polling for it, so the pilot
+        leaves it alone until then (after that it is delivered as usual)."""
+        if m.kind != "answer" or not m.in_reply_to:
+            return False
+        q = self.bus.logged(m.in_reply_to)
+        return (q is not None and q.get("from") == self.name and q.get("kind") == "question"
+                and now - float(q.get("ts") or 0) < self.ask_window)
 
     def _wake_refused(self, m: Message, e: DriverError) -> None:
         """The harness refused the turn a message was to start: tell the

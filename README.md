@@ -302,7 +302,11 @@ five at a time; the rest wait in `fleet_inbox`), and, when idle, through
 `Monitor` on `watch`. Hooks add about 0.3 s per tool call on Windows when
 there is nothing to show, are inert inside workers and subagents (so worker
 messages wait for the main conversation), and never block you ending a turn.
-Hop and rate limits (`FLEET_MAX_HOPS`, `FLEET_SEND_CAP`) stop message loops.
+Hop and rate limits (`FLEET_MAX_HOPS`, `FLEET_SEND_CAP`) stop message loops;
+the pilot's own posts (turn-end status, notices) count hops but not toward a
+worker's send cap. A message to a worker is injected exactly once: the pilot
+claims it first, returns it unread if the injection fails, and leaves an answer
+to the worker's own `fleet_ask` for that ask to collect.
 
 How the plugin loads it: the fleet MCP server is declared inline in
 `.claude-plugin/plugin.json` (`mcpServers`) and launched through
