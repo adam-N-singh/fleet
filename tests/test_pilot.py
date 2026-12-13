@@ -860,3 +860,73 @@ def test_a_wake_after_a_long_idle_starts_the_stall_clock_afresh(tmp_path):
     bus.post(SUPERVISOR, "codex-1", "wake up")
     assert p._tick() is None
     assert d.started and read_state(td).status == "RUNNING" and d.interrupted == 0
+
+
+# ---- launch_detached on Windows: break away from the parent's job (M10) ----------------------
+
+BREAKAWAY = 0x01000000          # CREATE_BREAKAWAY_FROM_JOB
+DETACHED_FLAGS = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+
+
+def _fake_popen(monkeypatch, *failures):
+    """Popen that raises the given exceptions on its first calls, then succeeds.
+    Records each call's keyword arguments."""
+    from fleetlib import pilot as pilot_mod
+    calls, left = [], list(failures)
+
+    class Proc:
+        pid = 4242
+
+    def popen(argv, **kw):
+        calls.append(kw)
+        if left:
+            raise left.pop(0)
+        return Proc()
+
+    monkeypatch.setattr(pilot_mod.subprocess, "Popen", popen)
+    return pilot_mod, calls
+
+
+def _winerror(code, cls=OSError):
+    e = cls(13 if code == 5 else 2, "simulated")
+    e.winerror = code
+    return e
+
+
+def test_launch_detached_breaks_away_from_the_job_on_windows(tmp_path, monkeypatch):
+    pilot_mod, calls = _fake_popen(monkeypatch)
+    monkeypatch.setattr(pilot_mod, "_WINDOWS", True)
+    assert pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
+    assert len(calls) == 1
+    assert calls[0]["creationflags"] == DETACHED_FLAGS | BREAKAWAY
+    assert "start_new_session" not in calls[0]
+
+
+def test_launch_detached_retries_without_breakaway_when_the_job_forbids_it(tmp_path, monkeypatch):
+    pilot_mod, calls = _fake_popen(monkeypatch, _winerror(5, PermissionError))
+    monkeypatch.setattr(pilot_mod, "_WINDOWS", True)
+    assert pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
+    assert [c["creationflags"] for c in calls] == [DETACHED_FLAGS | BREAKAWAY, DETACHED_FLAGS]
+
+
+def test_launch_detached_other_errors_are_not_retried(tmp_path, monkeypatch):
+    pilot_mod, calls = _fake_popen(monkeypatch, _winerror(2, FileNotFoundError))
+    monkeypatch.setattr(pilot_mod, "_WINDOWS", True)
+    with pytest.raises(FileNotFoundError):
+        pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log")
+    assert len(calls) == 1
+
+
+def test_launch_detached_access_denied_twice_is_raised(tmp_path, monkeypatch):
+    pilot_mod, calls = _fake_popen(monkeypatch, _winerror(5, PermissionError), _winerror(5, PermissionError))
+    monkeypatch.setattr(pilot_mod, "_WINDOWS", True)
+    with pytest.raises(PermissionError):
+        pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log")
+    assert len(calls) == 2
+
+
+def test_launch_detached_posix_starts_a_new_session(tmp_path, monkeypatch):
+    pilot_mod, calls = _fake_popen(monkeypatch)
+    monkeypatch.setattr(pilot_mod, "_WINDOWS", False)
+    assert pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
+    assert calls[0].get("start_new_session") is True and "creationflags" not in calls[0]

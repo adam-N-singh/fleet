@@ -148,20 +148,42 @@ def write_control(task_dir: str | Path, op: str, sender: str, **args: Any) -> Pa
 
 # -- launching -------------------------------------------------------------------------
 
+_WINDOWS = os.name == "nt"
+# Windows creation flags (the subprocess constants exist only on Windows).
+_DETACHED_FLAGS = (getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                   | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                   | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+_BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+_ERROR_ACCESS_DENIED = 5
+
+
 def launch_detached(argv: list[str], *, cwd: str | Path, env: dict[str, str], log_path: str | Path) -> int:
     """Start argv in the background, detached from this process's console and
-    session, stdin from nowhere, stdout and stderr to log_path. Returns the pid."""
+    session, stdin from nowhere, stdout and stderr to log_path. Returns the pid.
+
+    On Windows it also tries to break away from the parent's job object, so a
+    kill-on-close job around Claude Code's process tree doesn't take the pilot
+    with it. A job that doesn't allow breakaway refuses CreateProcess with
+    ERROR_ACCESS_DENIED; then it starts once more without the flag."""
+    # UNVERIFIED (T18): whether Claude Code's process tree runs in a job at all,
+    # and whether that job allows breakaway.
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    kw: dict[str, Any] = {}
-    if os.name == "nt":
-        kw["creationflags"] = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-                               | subprocess.CREATE_NO_WINDOW)
+    if _WINDOWS:
+        tries: list[dict[str, Any]] = [{"creationflags": _DETACHED_FLAGS | _BREAKAWAY},
+                                       {"creationflags": _DETACHED_FLAGS}]
     else:
-        kw["start_new_session"] = True
+        tries = [{"start_new_session": True}]
     with open(log_path, "ab") as log:
-        proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                stderr=log, close_fds=True, **kw)
+        for i, kw in enumerate(tries):
+            try:
+                proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                        stderr=log, close_fds=True, **kw)
+                break
+            except OSError as e:
+                if i + 1 < len(tries) and getattr(e, "winerror", None) == _ERROR_ACCESS_DENIED:
+                    continue
+                raise
     return proc.pid
 
 
