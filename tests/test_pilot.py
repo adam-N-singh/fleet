@@ -805,3 +805,58 @@ def test_turn_end_status_posts_are_not_capped(tmp_path, monkeypatch):
         bus.post(w, "grok-1", f"own {i}")
     with pytest.raises(Exception, match="send cap 3"):
         bus.post(w, "grok-1", "own 3")
+
+
+# ---- stall watchdog (I6) ---------------------------------------------------------------------
+
+def test_stalled_running_worker_is_interrupted_and_marked_incomplete(tmp_path):
+    d = _StubDriver(running=True)
+    p, bus, td = _inproc(tmp_path, d)
+    p.stall_timeout = 0.3
+    assert p._tick() is None                      # just started: not stalled
+    time.sleep(0.4)
+    assert p._tick() == 1                         # INCOMPLETE ends the pilot like a failure
+    st = read_state(td)
+    assert st.status == "INCOMPLETE" and st.pilot_exit_reason == "stalled"
+    assert d.interrupted == 1 and d.closed
+    notes = [m.body for m in bus.fetch(SUP) if m.kind == "system"]
+    assert notes == ["codex-1 stalled: no activity for 0 min; marked INCOMPLETE"]
+
+
+def test_any_driver_event_resets_the_stall_clock(tmp_path):
+    d = _StubDriver(running=True)
+    p, bus, td = _inproc(tmp_path, d)
+    p.stall_timeout = 0.3
+    for _ in range(6):                            # 0.6 s of usage/tool events, 0.1 s apart
+        time.sleep(0.1)
+        p._driver_emit("usage" if _ % 2 else "tool", "", input_tokens=1)
+        assert p._tick() is None
+    assert read_state(td).status == "RUNNING" and d.interrupted == 0
+
+
+def test_idle_worker_is_not_a_stall(tmp_path):
+    d = _StubDriver(running=False)
+    p, bus, td = _inproc(tmp_path, d, status="IDLE")
+    p.stall_timeout = 0.1
+    time.sleep(0.2)
+    assert p._tick() is None and read_state(td).status == "IDLE"
+
+
+@pytest.mark.parametrize("value,want", [(None, 3600.0), ("120", 120.0), ("soon", 3600.0), ("", 3600.0)])
+def test_stall_timeout_env(tmp_path, monkeypatch, value, want):
+    if value is None:
+        monkeypatch.delenv("FLEET_STALL_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("FLEET_STALL_TIMEOUT", value)
+    p, _, _ = _inproc(tmp_path, _StubDriver())
+    assert p.stall_timeout == want
+
+
+def test_a_wake_after_a_long_idle_starts_the_stall_clock_afresh(tmp_path):
+    d = _StubDriver(running=False)
+    p, bus, td = _inproc(tmp_path, d, status="IDLE")
+    p.stall_timeout = 0.5
+    p.last_event = time.monotonic() - 1000        # idle for ages
+    bus.post(SUPERVISOR, "codex-1", "wake up")
+    assert p._tick() is None
+    assert d.started and read_state(td).status == "RUNNING" and d.interrupted == 0

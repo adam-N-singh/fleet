@@ -383,6 +383,20 @@ def test_grok_other_client_turn_emits_user_turn(grok, script, said):
     assert mine["data"]["user"] is False and len(ev.of("user_turn")) == 1
 
 
+def test_grok_other_client_turn_ends_when_the_queue_empties(grok):
+    """A foreign prompt whose turn_completed/prompt_complete never come is over
+    once the queue shows no running prompt: the worker is not left RUNNING."""
+    d, ev = grok.make({"other_client_turn": "Reply with exactly: OTHER-CLIENT", "other_client_unfinished": True})
+    d.open()
+    _, ut = ev.wait("user_turn")
+    _, done = ev.wait("turn_completed")
+    assert done["data"]["user"] is True and done["data"]["turn_id"] == ut["data"]["turn_id"]
+    assert wait_until(lambda: not d.running, 5)
+    tid = d.start_turn("hello")    # and our own turn runs as usual afterwards
+    _, mine = ev.wait(lambda e: e["type"] == "turn_completed" and e["data"]["turn_id"] == tid)
+    assert mine["data"]["user"] is False
+
+
 # ---- errors, death, close --------------------------------------------------------
 
 def test_grok_auth_error_classified(grok, monkeypatch):

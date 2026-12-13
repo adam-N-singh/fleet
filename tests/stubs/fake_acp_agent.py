@@ -35,7 +35,9 @@ FAKE_ACP_SCRIPT=<json file> scripts the prompts:
                                       never sent (prompt_simple.jsonl, final text
                                       "OTHER-CLIENT"), announced with runningText when
                                       a text is given, with its id only otherwise
-   "other_client_quiet": true}        ... and with no `_x.ai/queue/changed` at all
+   "other_client_quiet": true,        ... and with no `_x.ai/queue/changed` at all
+   "other_client_unfinished": true}   ... and without its turn_completed and prompt_complete
+                                      (only the queue going empty says it ended)
   <prompt> keys, all optional:
     "fixture": "prompt_simple.jsonl"   which recording to replay
     "segment": 0                       which of its prompts (prompt_midturn.jsonl has two)
@@ -374,6 +376,10 @@ class Agent:
                 continue
             method = e.get("method")
             if not method or method == "_x.ai/queue/changed":
+                continue
+            if not turn.client and self.script.get("other_client_unfinished") and (
+                    method == "_x.ai/session/prompt_complete"
+                    or (e["params"].get("update") or {}).get("sessionUpdate") == "turn_completed"):
                 continue
             params = sub(e["params"], subs)
             if run and i == run[0]:

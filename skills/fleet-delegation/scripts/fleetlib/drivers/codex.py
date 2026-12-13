@@ -33,6 +33,11 @@ DAEMON_TIMEOUT = 60.0     # `codex app-server daemon start`
 HANDSHAKE_TIMEOUT = 30.0  # the proxy's WebSocket upgrade
 STALE_TURN = -32600       # turn/steer on a turn that is no longer active
 TEXT_CAP = 2000           # longest turn input copied into a turn_started event
+# After `thread/status/changed` to systemError, how long the active turn's own
+# `error` and `turn/completed` get to arrive (they follow it in the recording)
+# before the turn is ended as failed without them.
+SYSTEM_ERROR_GRACE = 5.0
+SYSTEM_ERROR_END = "fleet/systemErrorEnd"   # internal queue item, never on the wire
 
 RATE_ERRORS = ("usageLimitExceeded", "rateLimitExceeded", "sessionBudgetExceeded")
 AUTH_ERRORS = ("unauthorized",)
@@ -375,6 +380,22 @@ class CodexDriver(ProcessDriver):
                 self._errors[p["turnId"]] = err
         elif method == "turn/completed":
             self._turn_completed(p.get("turn") or {})
+        elif method == "thread/status/changed":
+            if (p.get("status") or {}).get("type") == "systemError" and self._active is not None:
+                # The thread failed under the active turn. Its `error` and
+                # failed turn/completed normally follow; if they don't, end the
+                # turn as failed anyway, or the worker stays RUNNING forever.
+                tid = self._active
+                t = threading.Timer(SYSTEM_ERROR_GRACE, self._queue.put,
+                                    args=(("n", SYSTEM_ERROR_END, {"threadId": self._thread_id, "turnId": tid}),))
+                t.daemon = True
+                t.start()
+        elif method == SYSTEM_ERROR_END:
+            tid = p.get("turnId")
+            if tid and tid not in self._done:
+                err = self._errors.get(tid) or {
+                    "message": "codex reported a system error on the thread and never finished the turn"}
+                self._turn_completed({"id": tid, "status": "failed", "error": err})
         elif method == "warning":
             self._emit("system", f"codex warning: {p.get('message') or ''}")
         elif method == "mcpServer/startupStatus/updated":

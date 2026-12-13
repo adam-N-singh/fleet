@@ -338,6 +338,38 @@ def test_model_not_found_classified(codex):
     assert not d.running and d.alive
 
 
+def test_system_error_then_completed_reports_one_error(codex, monkeypatch):
+    """The recorded order: systemError, error, turn/completed(failed). The
+    turn's end comes from turn/completed; the systemError grace adds nothing."""
+    monkeypatch.setattr(codex_mod, "SYSTEM_ERROR_GRACE", 0.3)
+    d, ev = codex.make({"turns": [{"fixture": "turn_model_not_found.jsonl"}]})
+    d.open()
+    d.start_turn("hello")
+    ev.wait("error")
+    import time
+    time.sleep(1.0)
+    assert len(ev.of("error")) == 1 and not d.running
+
+
+@pytest.mark.parametrize("cut,kind,code,text", [
+    ("error", "rate", "usageLimitExceeded", "You've hit your usage limit."),   # the error came, the end didn't
+    ("systemError", "other", None, "system error"),                            # nothing after the status
+])
+def test_system_error_without_turn_completed_ends_the_turn_failed(codex, monkeypatch, cut, kind, code, text):
+    monkeypatch.setattr(codex_mod, "SYSTEM_ERROR_GRACE", 0.3)
+    d, ev = codex.make({"turns": [{"fixture": "turn_model_not_found.jsonl", "cut": cut,
+                                   "error_info": "usageLimitExceeded",
+                                   "error_message": "You've hit your usage limit."}]})
+    d.open()
+    tid = d.start_turn("hello")
+    _, err = ev.wait("error", timeout=10)
+    assert err["data"]["kind"] == kind and err["data"]["code"] == code and err["data"]["turn_id"] == tid
+    assert text in err["text"]
+    assert wait_until(lambda: not d.running, 5) and d.alive
+    assert ev.of("turn_completed") == []
+    d.start_turn("again")   # the thread takes a new turn: the failed one is over
+
+
 def test_rate_error_classified(codex):
     msg = "You've hit your usage limit. Try again later."
     d, ev = codex.make({"turns": [{"fixture": "turn_model_not_found.jsonl",

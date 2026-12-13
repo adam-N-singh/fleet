@@ -41,6 +41,10 @@ FAKE_CODEX_SCRIPT=<json file> scripts the turns:
                                      turn/completed is held until a steer has
                                      been rejected as stale (the race)
     "die": true                      exit right after turn/started
+    "cut": "systemError" | <method>  end the replay right after the thread's
+                                     systemError status change, or after the
+                                     first notification of that method: the
+                                     turn never completes
     "reject": {code, message}        answer the turn/start with this error
                                      (defaults -32000 "turn/start rejected"); run nothing
   A steer the turn takes replaces the recorded steer text, and the final
@@ -414,6 +418,10 @@ class Server:
             self.notify(method, params)
             if method == "turn/started":
                 self.on_started(turn, params)
+            cut = spec.get("cut")
+            if cut and (cut == method or (cut == "systemError" and method == "thread/status/changed"
+                                          and params["status"].get("type") == "systemError")):
+                break
             time.sleep(STEP)
         with self.lock:
             turn.active = False

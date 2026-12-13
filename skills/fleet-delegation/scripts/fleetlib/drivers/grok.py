@@ -455,6 +455,11 @@ class GrokDriver(ProcessDriver):
                 self._entry_text[e["id"]] = e["text"]
         rid = p.get("runningPromptId") or None
         self._running_id = rid
+        # A foreign prompt that is no longer the running one is over, even if
+        # its turn_completed / prompt_complete never came (else it would keep
+        # the worker RUNNING for good).
+        for gid in [g for g in self._foreign_running if g != rid]:
+            self._foreign_done(gid, None, {})
         if rid is None:
             return
         self._see(rid, p.get("runningText") if isinstance(p.get("runningText"), str) else None)

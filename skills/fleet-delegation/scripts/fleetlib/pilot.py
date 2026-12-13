@@ -514,6 +514,8 @@ class Pilot:
         self.tick = max(0.02, _env_float("FLEET_PILOT_TICK", 0.5))
         self.quiet = _env_float("FLEET_USER_QUIET", 300)
         self.idle_timeout = _env_float("FLEET_IDLE_TIMEOUT", 7200)
+        self.stall_timeout = _env_float("FLEET_STALL_TIMEOUT", 3600)
+        self.last_event = time.monotonic()   # the last driver event (any type): the stall clock
         self.ask_window = float(MAX_ASK_WAIT)
         self.events: queue.Queue = queue.Queue()
         self._log_lock = threading.Lock()
@@ -632,7 +634,7 @@ class Pilot:
             st.turn_id = self.driver.start_turn(spec.brief_text)
         except DriverError as e:
             return self._fail(e.kind, str(e))
-        st.status, st.last_activity = "RUNNING", time.time()
+        st.status, st.last_activity, self.last_event = "RUNNING", time.time(), time.monotonic()
         self._save()
         while True:
             rc = self._tick()
@@ -679,6 +681,13 @@ class Pilot:
         rc = self._inbox(now)
         if rc is not None:
             return rc
+        if st.status == "RUNNING" and time.monotonic() - self.last_event >= self.stall_timeout:
+            # No driver event at all for that long: the turn is wedged (a lost
+            # turn end, a hung tool). Free the slot rather than run forever.
+            notice = (f"{self.name} stalled: no activity for {int(self.stall_timeout // 60)} min; "
+                      "marked INCOMPLETE")
+            self.driver.interrupt()
+            return self._finish("INCOMPLETE", "stalled", error=notice, notice=notice)
         st.held_count = len(self.bus.held(self.name))
         if (st.status == "IDLE" and not st.wake_queued and not self.driver.running
                 and time.time() - st.last_activity >= self.idle_timeout):
@@ -693,6 +702,7 @@ class Pilot:
     def _on_event(self, ev: dict) -> None:
         st, t, text = self.st, ev.get("type"), ev.get("text") or ""
         data = ev.get("data") or {}
+        self.last_event = time.monotonic()
         if t in ("turn_started", "turn_completed", "agent_message", "tool", "user_turn"):
             st.last_activity = time.time()
         if t == "session":
@@ -912,6 +922,7 @@ class Pilot:
                     self._wake_refused(m, e)
                     continue
                 st.status, st.last_activity, st.wake_queued = "RUNNING", time.time(), False
+                self.last_event = time.monotonic()   # a new turn: the stall clock starts now
             settled = self.bus.settle(self.name, m.id)
             self.forced.discard(m.id)
             self.note("delivered", f"{m.id} from {m.sender} ({action})", id=m.id, sender=m.sender, how=action,

@@ -255,7 +255,9 @@ holds one vendor session open. The `DISPATCHED` block adds `NAME` (`codex-1`),
 `MODE` and `WATCH`. A provider with `"live": false` stays one-shot, and the
 one-shot path, its output and its tests are unchanged. There is **no always-on
 fleet service**: a pilot lives only while its worker does, survives the Claude
-session closing, and closes an IDLE worker after `FLEET_IDLE_TIMEOUT` (2 h);
+session closing, closes an IDLE worker after `FLEET_IDLE_TIMEOUT` (2 h), and
+stops a RUNNING one that has shown no activity for `FLEET_STALL_TIMEOUT` (1 h:
+interrupted, marked INCOMPLETE, you are told);
 the vendor session stays in its history.
 
 ### Where you can see and join a session
@@ -377,6 +379,7 @@ Registry: `$FLEET_PROVIDERS` → `./.fleet/providers.json` →
 | `FLEET_PROVIDERS` | (search order above) | Explicit registry path |
 | `FLEET_PYTHON` | (probed) | Python interpreter for every fleet script, the MCP server and the hooks; wins over the cache in `~/.fleet/python-path` |
 | `FLEET_IDLE_TIMEOUT` | `7200` | Seconds an IDLE live worker may sit with no traffic before its pilot closes it |
+| `FLEET_STALL_TIMEOUT` | `3600` | Seconds a RUNNING live worker may go without any event from its session before its pilot interrupts it, marks it INCOMPLETE and tells the supervisor |
 | `FLEET_USER_QUIET` | `300` | Seconds without your turns before a USER_ACTIVE worker takes supervisor messages again |
 | `FLEET_MAX_HOPS` | `6` | Reply-chain depth beyond which a message is not delivered |
 | `FLEET_SEND_CAP` / `FLEET_SEND_WINDOW` | `20` / `600` | Messages one worker may send per window (seconds) |
