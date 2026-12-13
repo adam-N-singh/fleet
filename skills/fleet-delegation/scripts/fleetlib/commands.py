@@ -362,8 +362,9 @@ def stop(ident: Identity, name: str) -> dict:
     if _pilot_alive(st):
         write_control(td, "stop", ident.name)
         return {"name": name, "op": "stop", "queued": True}
-    if st.status != "DONE":
-        _finish_directly(td, st, "DONE", "stopped")
+    if st.status in TERMINAL:   # it already ended (FAILED, RATE_LIMITED, ...): keep why
+        return {"name": name, "op": "stop", "status": st.status, "note": "pilot was not running; already ended"}
+    _finish_directly(td, st, "DONE", "stopped")
     return {"name": name, "op": "stop", "status": "DONE", "note": "pilot was not running; state updated"}
 
 

@@ -688,3 +688,25 @@ def test_adopted_supervisor_survives_a_stale_pilot_save(env, bus):
     pilot._save()
     assert read_state(td).supervisor == "claude-bbbb"
     assert pilot.st.supervisor == "claude-bbbb"
+
+
+# ---- stop on a dead worker keeps its terminal status (M4) ----------------------------------
+
+@pytest.mark.parametrize("status", ["FAILED", "RATE_LIMITED", "AUTH_ERROR", "INCOMPLETE", "HANDED_OFF", "DONE"])
+def test_stop_on_dead_terminal_worker_keeps_its_status(env, bus, status):
+    td = make_worker(env, bus, status=status, pid=DEAD_PID)
+    st = read_state(td)
+    st.pilot_exit_reason, st.error = "why it ended", "the original error"
+    write_state(td, st)
+    res = commands.stop(SUP, "codex-1")
+    assert res["status"] == status and res.get("error") is None
+    st = read_state(td)
+    assert st.status == status and st.pilot_exit_reason == "why it ended" and st.error == "the original error"
+
+
+@pytest.mark.parametrize("status", ["RUNNING", "IDLE", "STARTING"])
+def test_stop_on_dead_nonterminal_worker_marks_it_done(env, bus, status):
+    td = make_worker(env, bus, status=status, pid=DEAD_PID)
+    assert commands.stop(SUP, "codex-1")["status"] == "DONE"
+    st = read_state(td)
+    assert st.status == "DONE" and st.pilot_exit_reason == "stopped"
