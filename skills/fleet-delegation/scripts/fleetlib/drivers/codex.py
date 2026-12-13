@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 from ..inspectors import CLIENT_VERSION, normalize_codex
 from ..jsonrpc import RpcError, kill_tree, spawn_peer
-from ..paths import cli_argv
+from ..paths import cli_argv, fleet_home
 from .base import DriverError, OpenResult, WorkerSpec, without_claude_vars, worker_env
 from .process import ProcessDriver
 
@@ -226,9 +226,12 @@ class CodexDriver(ProcessDriver):
         """Start (or find) the daemon and connect through the proxy; the reason
         it failed, or None."""
         cmd = argv + ["app-server", "daemon", "start"]
-        log = self._log_dir / "codex-daemon.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
+        # The daemon outlives this task and may inherit the log handle, so its log
+        # is per user (~/.fleet/logs), never in the task's directory, which an open
+        # handle would keep locked on Windows. Per-task driver logs stay there.
+        log = fleet_home() / "logs" / "codex-daemon.log"
         try:
+            log.parent.mkdir(parents=True, exist_ok=True)
             # Output to a file, not a pipe: a daemon that inherits the pipe would
             # keep it open and the wait would never end.
             with open(log, "ab") as out:

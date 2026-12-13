@@ -31,6 +31,10 @@ def codex(tmp_path, monkeypatch):
     log, env_log = tmp_path / "fake-requests.jsonl", tmp_path / "fake-env.jsonl"
     monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
     monkeypatch.setenv("FAKE_CODEX_ENV_LOG", str(env_log))
+    home = tmp_path / "home"      # the shared daemon logs under ~/.fleet/logs
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     repo = tmp_path / "repo"
     repo.mkdir()
     made = []
@@ -120,6 +124,16 @@ def test_open_shared_and_first_turn_completes(codex, capfd):
     assert ["app-server"] not in argvs
     assert codex.requests("turn/start")[0]["mode"] == "shared"
     assert capfd.readouterr().out == ""     # drivers never print to stdout
+
+
+def test_daemon_log_is_per_user_not_in_the_task_dir(codex):
+    # The daemon outlives the task and may inherit the log handle: a log in the
+    # task's directory would keep that directory locked on Windows.
+    d, _ = codex.make({"turns": [{"final": "x"}]})
+    assert d.open().mode == "shared"
+    home_log = codex.tmp / "home" / ".fleet" / "logs" / "codex-daemon.log"
+    assert home_log.is_file() and "daemon running" in home_log.read_text(encoding="utf-8")
+    assert not (codex.tmp / "logs" / "codex-daemon.log").exists()
 
 
 def test_private_fallback_when_daemon_fails(codex, monkeypatch):
