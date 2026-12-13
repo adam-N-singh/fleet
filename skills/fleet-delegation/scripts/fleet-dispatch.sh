@@ -130,12 +130,17 @@ fi
 # one-shot workers and RUNNING/STARTING live workers count; idle live
 # workers don't.
 MAX_PROVIDER="$($REG get "$PROVIDER" max_workers 2)"
-LIVE_TOTAL=0
-LIVE_PROVIDER=0
+LIVE_TOTAL=""
+LIVE_PROVIDER=""
 # (tr: Windows Python ends the line with CRLF, and `read` would keep the CR)
-read -r _ LIVE_TOTAL _ LIVE_PROVIDER < <(${PY} "$SCRIPT_DIR/fleet.py" counts --provider "$PROVIDER" --runs-dir "$RUNS_DIR" | tr -d '\r') || true
-[[ "$LIVE_TOTAL" =~ ^[0-9]+$ ]] || LIVE_TOTAL=0
-[[ "$LIVE_PROVIDER" =~ ^[0-9]+$ ]] || LIVE_PROVIDER=0
+COUNTS="$(${PY} "$SCRIPT_DIR/fleet.py" counts --provider "$PROVIDER" --runs-dir "$RUNS_DIR" | tr -d '\r')" || COUNTS=""
+read -r _ LIVE_TOTAL _ LIVE_PROVIDER <<< "$COUNTS" || true
+if ! [[ "$LIVE_TOTAL" =~ ^[0-9]+$ && "$LIVE_PROVIDER" =~ ^[0-9]+$ ]]; then
+  # Fail open (a broken count must not block every dispatch), but never silently.
+  echo "WARN: could not count running workers; cap not enforced" >&2
+  LIVE_TOTAL=0
+  LIVE_PROVIDER=0
+fi
 if (( LIVE_PROVIDER >= MAX_PROVIDER )); then
   echo "BUSY $PROVIDER: $LIVE_PROVIDER workers running (provider max $MAX_PROVIDER). Try another provider or wait."
   exit 5

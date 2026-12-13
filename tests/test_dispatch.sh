@@ -177,6 +177,26 @@ expect_contains "$OUT" "STATUS AUTH_ERROR" "auth pattern -> AUTH_ERROR"
 
 # ---------- concurrency caps -------------------------------------------------
 
+# If the running workers can't be counted, dispatch still goes ahead (fail
+# open), but says so on stderr rather than silently counting zero.
+BADPY="$WORK/badcounts-py"
+cat > "$BADPY" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = counts ] && { echo "counts exploded" >&2; exit 1; }; done
+exec $FLEET_PYTHON "\$@"
+EOF
+chmod +x "$BADPY"
+OUT="$(FLEET_PYTHON="$BADPY" dispatch --provider copilot --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 0 "dispatch goes ahead when counts fails"
+expect_contains "$OUT" "WARN: could not count running workers; cap not enforced" \
+  "a failed count is reported on stderr"
+copilot_tid() { printf '%s\n' "$1" | grep -o '[0-9]\{8\}-[0-9]\{6\}-copilot-[0-9]*' | head -1; }
+[ -n "$(copilot_tid "$OUT")" ] && pass "the worker still runs" || fail "the worker still runs" "$OUT"
+wait_exit_code "$(copilot_tid "$OUT")" || true
+OUT="$(dispatch --provider copilot --brief "$BRIEF")"
+expect_not_contains "$OUT" "WARN: could not count" "no warning when counts works"
+wait_exit_code "$(copilot_tid "$OUT")" || true
+
 OUT="$(STUB_MODE=hang dispatch --provider codex --brief "$BRIEF")"
 HANG_TID="$(task_id_of "$OUT")"
 expect_contains "$OUT" "DISPATCHED" "hang worker launches"
