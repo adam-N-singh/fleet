@@ -256,7 +256,7 @@ def test_availability_cooldown_busy_softcap(tmp_path):
     assert cs["tok"].availability == "soft-capped"
     assert cs["under"].availability == "available"
     assert cs["both"].availability == "cooldown"            # cooldown > soft-capped
-    assert cs["self"].availability == "available" if "self" in cs else True
+    assert "self" in cs and cs["self"].availability == "available"   # reg() always names a supervisor model
 
 
 def _state(name, provider, status, **kw):
@@ -325,14 +325,16 @@ def test_cli_table_and_note(tmp_path, isolated_env):
     from conftest import run_tool
     env = _cli_env(tmp_path, isolated_env, reg(codex=prov("codex", "m1")),
                    rows_of("codex", "m1", ["accepted"] * 3))
+    from fleetlib.recommend import NOTE
+    # fleet.py writes UTF-8 whatever the console's code page: decode it as such.
     r = run_tool("fleet.py", "recommend", "--task-type", "implement", "--needs", "mcp:supabase",
-                 "--text", "add a thing", env=env, cwd=tmp_path)
+                 "--text", "add a thing", env=env, cwd=tmp_path, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert "rank" in r.stdout and "provider/model" in r.stdout and "evidence" in r.stdout
     assert "codex/m1" in r.stdout and "self/opus-x" in r.stdout
     assert "add a thing" in r.stdout
-    assert "NOTE: evidence only — the supervisor decides and states the recommendation in 1–3 lines." \
-        in r.stdout.replace("\r", "") or "evidence only" in r.stdout
+    assert NOTE == "NOTE: evidence only — the supervisor decides and states the recommendation in 1–3 lines."
+    assert r.stdout.replace("\r", "").rstrip("\n").splitlines()[-1] == NOTE   # the last line, verbatim
 
 
 def test_cli_json_and_bad_needs(tmp_path, isolated_env):
