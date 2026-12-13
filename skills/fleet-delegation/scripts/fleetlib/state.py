@@ -126,6 +126,16 @@ def effective_status(st: WorkerState) -> str:
     return st.status
 
 
+def display_status(st: WorkerState) -> str:
+    """What a reader is shown: the effective status, except an IDLE worker
+    whose pilot is gone (it closed after FLEET_IDLE_TIMEOUT) is CLOSED. It
+    looks IDLE on disk, but nothing reads its inbox any more."""
+    eff = effective_status(st)
+    if eff == "IDLE" and (st.pilot_exit_reason or not pid_alive(st.pilot_pid)):
+        return "CLOSED"
+    return eff
+
+
 def _live_tasks(runs: Path):
     if not runs.is_dir():
         return

@@ -32,7 +32,7 @@ from .identity import NO_IDENTITY, Identity
 from .paths import bus_root, find_bash, runs_dir
 from .pilot import (LIVE_ADAPTERS, MAX_ASK_WAIT, TERMINAL, SCRIPTS_DIR, StartRefused, _load_registry,
                     format_status, start_live, write_control)
-from .state import STATE_FILE, WorkerState, effective_status, pid_alive, read_state, write_state
+from .state import STATE_FILE, WorkerState, display_status, pid_alive, read_state, write_state
 
 ORPHAN_SECONDS = 900
 ASK_POLL = 0.2
@@ -124,7 +124,7 @@ def _pilot_alive(st: WorkerState) -> bool:
 
 
 def _dead_text(name: str, st: WorkerState) -> str:
-    return f"{name} is {effective_status(st)} (pilot not running)"
+    return f"{name} is {display_status(st)} (pilot not running)"
 
 
 def _is_orphan(agents: dict[str, dict], supervisor: str | None, started: float, now: float) -> bool:
@@ -162,8 +162,10 @@ def _warn_dead(bus: Bus, recipients: list[str]) -> str | None:
         except (OSError, ValueError, TypeError):
             continue
         if not _pilot_alive(st):
-            notes.append(f"{r} is {effective_status(st)} (pilot not running); "
-                         "it will be delivered only if the worker is resumed")
+            # Its inbox is never read again: a resumed session runs as a new
+            # worker with a new name and its own inbox.
+            notes.append(f"{r} is {display_status(st)} (pilot not running), so nothing will read this "
+                         "message. Resuming its session starts a new worker under a new name: send it there.")
     return "; ".join(notes) or None
 
 
@@ -230,10 +232,10 @@ def _worker_row(info: dict, st: WorkerState | None, agents: dict[str, dict], now
            "status": "UNKNOWN", "supervisor": info.get("supervisor"), "orphaned": False}
     started = info.get("registered") or 0
     if st is not None:
-        row.update(harness=st.adapter, model=st.model, effort=st.effort, status=effective_status(st),
+        row.update(harness=st.adapter, model=st.model, effort=st.effort, status=display_status(st),
                    supervisor=st.supervisor)
         started = st.started or started
-    row["orphaned"] = (row["status"] not in TERMINAL
+    row["orphaned"] = (row["status"] not in TERMINAL + ("CLOSED",)
                        and _is_orphan(agents, row["supervisor"], started, now))
     return row
 
@@ -276,7 +278,7 @@ def status(ident: Identity, name: str | None = None) -> dict:
     if td is None:
         return {"error": f"{name} has no live state (not a live worker)"}
     st = read_state(td)
-    return {"name": name, "status": effective_status(st), "text": format_status(td),
+    return {"name": name, "status": display_status(st), "text": format_status(td),
             "state": asdict(st), "task_dir": str(td)}
 
 
@@ -655,7 +657,7 @@ def iter_watch_events(ident: Identity, name: str, *, poll: float = 0.5,
     while True:
         finished = False
         try:
-            finished = effective_status(read_state(td)) in TERMINAL
+            finished = display_status(read_state(td)) in TERMINAL + ("CLOSED",)
         except (OSError, ValueError, TypeError):
             pass
         try:

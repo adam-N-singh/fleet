@@ -21,6 +21,9 @@
 #   STARTING      the pilot is opening the session
 #   IDLE          the turn finished; the worker keeps its session and waits
 #                 for a message — VERIFY its work like DONE
+#   CLOSED        an IDLE worker closed after FLEET_IDLE_TIMEOUT: messages to
+#                 it are not read; its session is kept (resume = a new worker)
+#                 — VERIFY its work like DONE
 #   HANDED_OFF    handed to the user, who carries on in the session
 # --wait returns on any status except RUNNING and STARTING.
 #

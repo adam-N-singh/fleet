@@ -39,7 +39,7 @@ from .events import EventLog
 from .identity import NO_IDENTITY, Identity
 from .paths import NotInRepo, bus_root as default_bus_root, cli_argv, runs_dir as default_runs_dir
 from .selection import resolve, validate
-from .state import WorkerState, claim_name, effective_status, read_state, running_counts, write_state
+from .state import WorkerState, claim_name, display_status, effective_status, read_state, running_counts, write_state
 
 __all__ = ["decide_delivery", "format_injection", "worker_env", "write_control", "launch_detached",
            "start_live", "StartRefused", "format_dispatched", "format_status", "run_pilot"]
@@ -431,7 +431,7 @@ def format_status(task_dir: str | Path) -> str:
     FINAL_MESSAGE:, NEXT:) plus NAME, MODE, WATCH, HELD and QUOTA."""
     td = Path(task_dir)
     st = read_state(td)
-    eff = effective_status(st)
+    eff = display_status(st)
     events = _events(td)
     out = [f"TASK {st.task_id}", f"NAME {st.name}", f"PROVIDER {st.provider} MODEL {st.model or '(cli default)'}"]
     if st.session_id:
@@ -448,7 +448,7 @@ def format_status(task_dir: str | Path) -> str:
         out.append(f"QUOTA {json.dumps(st.quota, ensure_ascii=False)}")
     if eff in ("RUNNING", "STARTING"):
         return "\n".join(out)
-    if eff in ("IDLE", "DONE", "HANDED_OFF"):
+    if eff in ("IDLE", "CLOSED", "DONE", "HANDED_OFF"):
         u = st.usage or {}
         out.append(f"USAGE in={u.get('input_tokens', 0)} out={u.get('output_tokens', 0)}")
         final = next((e.get("text") or "" for e in reversed(events)
@@ -457,6 +457,10 @@ def format_status(task_dir: str | Path) -> str:
         out.append(final)
         if eff == "IDLE":
             out.append(f"NOTE {st.name} is idle and keeps its session: message it to continue, or stop it.")
+        elif eff == "CLOSED":
+            out.append(f"NOTE {st.name} was closed after FLEET_IDLE_TIMEOUT with no traffic; messages to it are "
+                       "not delivered. Its session is kept: resume it as a new worker (fleet_start with resume "
+                       f"{st.session_id or '<session>'}) to continue.")
         elif eff == "HANDED_OFF":
             out.append(f"NOTE {st.name} was handed off to the user; its session stays open for them.")
         py = _quote(sys.executable)

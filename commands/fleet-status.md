@@ -28,7 +28,8 @@ provider, model, and any active provider cooldowns. Then act per the skill at
 `${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/SKILL.md`:
 
 - DONE workers, and live workers that are IDLE (the turn finished; the session
-  is kept): run the acceptance protocol (git diff review, acceptance commands,
+  is kept) or CLOSED (an IDLE worker closed after its idle timeout; messages to
+  it are not read): run the acceptance protocol (git diff review, acceptance commands,
   verification-gate if available) before declaring anything complete, then
   record the outcome with ledger.py.
 - RATE_LIMITED / AUTH_ERROR / FAILED / INCOMPLETE: follow the skill's failure

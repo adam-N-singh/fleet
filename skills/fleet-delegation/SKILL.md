@@ -217,10 +217,12 @@ one; set `"live": false` to keep a provider one-shot.
   (the user is in it), DONE, HANDED_OFF, and the failure states from
   Failure handling. Concurrency caps count RUNNING workers only; waking an
   IDLE worker at a cap queues the wake and tells you. An IDLE worker with no
-  traffic for `FLEET_IDLE_TIMEOUT` (2 h) is closed, and a RUNNING worker with
-  no activity at all for `FLEET_STALL_TIMEOUT` (1 h) is interrupted and marked
-  INCOMPLETE (you get a "stalled" notice); the vendor session
-  persists.
+  traffic for `FLEET_IDLE_TIMEOUT` (2 h) is closed and shows as CLOSED: its
+  inbox is no longer read, so don't message it; to go on, resume its session
+  (`fleet_start` with `resume`), which starts a new worker under a new name. A
+  RUNNING worker with no activity at all for `FLEET_STALL_TIMEOUT` (1 h) is
+  interrupted and marked INCOMPLETE (you get a "stalled" notice). Either way
+  the vendor session persists.
 - **MCP tools.** With the plugin you have `fleet_start`, `fleet_status`,
   `fleet_who`, `fleet_send`, `fleet_inbox`, `fleet_ask`, `fleet_set`,
   `fleet_interrupt`, `fleet_stop`, `fleet_handoff`, `fleet_release`,

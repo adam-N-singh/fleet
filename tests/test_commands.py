@@ -100,8 +100,8 @@ def test_send_to_done_worker_warns(env, bus):
     make_worker(env, bus, status="DONE", pid=DEAD_PID)
     res = commands.send(SUP, "codex-1", "one more thing")
     assert res["sent"]
-    assert res["warning"] == ("codex-1 is DONE (pilot not running); it will be delivered "
-                              "only if the worker is resumed")
+    assert res["warning"] == ("codex-1 is DONE (pilot not running), so nothing will read this message. "
+                              "Resuming its session starts a new worker under a new name: send it there.")
     assert len(bus.fetch("codex-1")) == 1
 
 
@@ -733,3 +733,54 @@ def test_non_owner_may_still_adopt(env, bus):
     res = commands.adopt(NOT_OWNER, "codex-1")
     assert res["adopted"] == "codex-1" and read_state(td).supervisor == "claude-bbbb"
     assert commands.interrupt(NOT_OWNER, "codex-1") == {"name": "codex-1", "op": "interrupt", "queued": True}
+
+
+# ---- after the idle timeout (M6) ------------------------------------------------------------
+
+def _idle_timed_out(env, bus, name="codex-1"):
+    td = make_worker(env, bus, name, status="IDLE", pid=DEAD_PID)
+    st = read_state(td)
+    st.pilot_exit_reason, st.session_id = "idle_timeout", "thread-123"
+    write_state(td, st)
+    return td
+
+
+def test_send_to_closed_worker_says_what_happens(env, bus):
+    _idle_timed_out(env, bus)
+    res = commands.send(SUP, "codex-1", "one more thing")
+    assert res["sent"] and "resumed" not in res["warning"]
+    assert res["warning"] == ("codex-1 is CLOSED (pilot not running), so nothing will read this message. "
+                              "Resuming its session starts a new worker under a new name: send it there.")
+
+
+def test_who_and_status_show_closed_not_idle_after_the_idle_timeout(env, bus):
+    _idle_timed_out(env, bus)
+    (row,) = [r for r in commands.who(SUP)["agents"] if r["name"] == "codex-1"]
+    assert row["status"] == "CLOSED" and row["orphaned"] is False
+    res = commands.status(SUP, "codex-1")
+    assert res["status"] == "CLOSED"
+    text = res["text"]
+    assert "STATUS CLOSED" in text and "message it to continue" not in text
+    assert ("NOTE codex-1 was closed after FLEET_IDLE_TIMEOUT with no traffic; messages to it are not "
+            "delivered. Its session is kept: resume it as a new worker (fleet_start with resume "
+            "thread-123) to continue.") in text
+    assert "FINAL_MESSAGE:" in text and "NEXT:" in text          # still reviewed like an IDLE worker
+
+
+def test_idle_worker_with_a_live_pilot_is_still_idle(env, bus):
+    make_worker(env, bus, status="IDLE")
+    (row,) = [r for r in commands.who(SUP)["agents"] if r["name"] == "codex-1"]
+    assert row["status"] == "IDLE"
+    assert "message it to continue, or stop it" in commands.status(SUP, "codex-1")["text"]
+
+
+def test_watching_a_closed_worker_ends(env, bus):
+    td = _idle_timed_out(env, bus)
+    (td / "events.jsonl").write_text(json.dumps({"ts": 1.0, "type": "turn_completed", "text": "done"}) + "\n",
+                                     encoding="utf-8")
+    out = []
+    t = threading.Thread(target=lambda: out.extend(commands.iter_watch_events(SUP, "codex-1", poll=0.05,
+                                                                              from_start=True)), daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and len(out) == 1 and "done" in out[0]
