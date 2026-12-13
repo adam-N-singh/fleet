@@ -284,17 +284,29 @@ class CodexDriver(ProcessDriver):
 
     def _thread_params(self) -> dict:
         s = self.spec
+        worker = {"FLEET_ROLE": "worker", "FLEET_AGENT": s.name, "FLEET_SUPERVISOR": s.supervisor,
+                  "FLEET_BUS": s.bus_root}
         params: dict[str, Any] = {
             "cwd": s.cwd,
             "sandbox": s.sandbox or "workspace-write",
             "approvalPolicy": "never",
-            "config": {"mcp_servers": {"fleet": {
-                "command": s.python,
-                "args": [s.fleet_py, "mcp"],
-                "env": {"FLEET_ROLE": "worker", "FLEET_AGENT": s.name, "FLEET_SUPERVISOR": s.supervisor,
-                        "FLEET_BUS": s.bus_root},
-                "default_tools_approval_mode": "approve",
-            }}},
+            "config": {
+                "mcp_servers": {"fleet": {
+                    "command": s.python,
+                    "args": [s.fleet_py, "mcp"],
+                    "env": dict(worker),
+                    "default_tools_approval_mode": "approve",
+                }},
+                # The worker's shell commands run as the worker too. In shared
+                # mode they run under the daemon's environment, which may be the
+                # Codex app's own (the user's desktop): without this a worker's
+                # `fleet-run.cmd send/start` would act as a supervisor.
+                # UNVERIFIED (T18): shell_environment_policy.set override (the
+                # config.toml table [shell_environment_policy] set = {...}, sent
+                # nested like mcp_servers; whether a per-thread override merges
+                # with the user's own policy is unconfirmed against real Codex).
+                "shell_environment_policy": {"set": dict(worker)},
+            },
         }
         if s.resume:
             # thread/resume takes the same overrides: a resumed thread is held to

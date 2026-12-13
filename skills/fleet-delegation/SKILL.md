@@ -28,7 +28,10 @@ use `py -3` (or `$FLEET_PYTHON`) instead. `fleet.py` subcommands (live workers,
 inspect, recommend, watch) go through `<scripts>/fleet-run.cmd <subcommand>`,
 which finds a working Python >= 3.10, caches it in `~/.fleet/python-path`
 (delete that file to re-probe) and honours `FLEET_PYTHON`. The `.sh` scripts
-resolve Python the same way on their own.
+resolve Python the same way on their own. Outside Claude Code (a plain
+terminal) `fleet.py` has no fleet identity and only reads (`watch <name>`,
+`watch --agent you`, `who`, `status`, `inspect`, `recommend`); to act as a
+supervisor there, set `FLEET_AGENT=<supervisor name>` (see `fleet_who`).
 
 ## Session start (once)
 

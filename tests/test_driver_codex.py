@@ -161,12 +161,17 @@ def test_mcp_injection_params(codex):
     p = req["params"]
     assert p["cwd"] == str(codex.repo) and p["sandbox"] == "workspace-write"
     assert p["approvalPolicy"] == "never" and "model" not in p
-    assert p["config"] == {"mcp_servers": {"fleet": {
-        "command": sys.executable,
-        "args": [str(SCRIPTS / "fleet.py"), "mcp"],
-        "env": {"FLEET_ROLE": "worker", "FLEET_AGENT": "codex-1", "FLEET_SUPERVISOR": "claude-ab12",
-                "FLEET_BUS": str(codex.tmp / "bus")},
-        "default_tools_approval_mode": "approve"}}}
+    worker = {"FLEET_ROLE": "worker", "FLEET_AGENT": "codex-1", "FLEET_SUPERVISOR": "claude-ab12",
+              "FLEET_BUS": str(codex.tmp / "bus")}
+    assert p["config"] == {
+        "mcp_servers": {"fleet": {
+            "command": sys.executable,
+            "args": [str(SCRIPTS / "fleet.py"), "mcp"],
+            "env": worker,
+            "default_tools_approval_mode": "approve"}},
+        # the worker's shell commands run as the worker too: a shared daemon's
+        # environment may be the user's own (ruling I2.1)
+        "shell_environment_policy": {"set": worker}}
 
 
 def test_spawn_envs_worker_for_proxy_and_bare_for_daemon(codex, monkeypatch):
@@ -211,6 +216,9 @@ def test_resume_uses_thread_resume(codex):
     # a resumed thread is held to the same sandbox, approval policy and fleet server
     assert p["sandbox"] == "workspace-write" and p["approvalPolicy"] == "never"
     assert p["config"]["mcp_servers"]["fleet"]["env"]["FLEET_AGENT"] == "codex-1"
+    assert p["config"]["shell_environment_policy"]["set"] == {
+        "FLEET_ROLE": "worker", "FLEET_AGENT": "codex-1", "FLEET_SUPERVISOR": "claude-ab12",
+        "FLEET_BUS": str(codex.tmp / "bus")}
     assert ev.of("session")[0]["data"]["session_id"] == "th_x"
     d.start_turn("continue")
     ev.wait("turn_completed")

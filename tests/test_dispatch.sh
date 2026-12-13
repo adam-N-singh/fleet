@@ -99,6 +99,21 @@ expect_rc "$RC" 1 "no registry anywhere -> exit 1"
 OUT="$(dispatch --provider codex --brief "$WORK/does-not-exist.md")"; RC=$?
 expect_rc "$RC" 2 "missing brief -> exit 2"
 
+# Workers never start workers: a worker's shell (FLEET_ROLE=worker) is refused
+# before anything is parsed or exported, and nothing is dispatched.
+runs_count() { ls -1 "$REPO/.fleet-runs" 2>/dev/null | wc -l | tr -d ' '; }
+BEFORE="$(runs_count)"
+OUT="$(FLEET_ROLE=worker FLEET_AGENT=codex-9 dispatch --provider codex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 2 "FLEET_ROLE=worker -> exit 2"
+expect_contains "$OUT" "ERROR: fleet-dispatch.sh refuses to run inside a fleet worker (FLEET_ROLE=worker)" \
+  "FLEET_ROLE=worker refusal says why"
+expect_not_contains "$OUT" "DISPATCHED" "FLEET_ROLE=worker dispatches nothing"
+OUT="$(FLEET_ROLE=worker dispatch --bogus-flag)"; RC=$?
+expect_rc "$RC" 2 "FLEET_ROLE=worker is refused before the arguments are parsed"
+expect_contains "$OUT" "refuses to run inside a fleet worker" "refusal comes before argument errors"
+[ "$(runs_count)" = "$BEFORE" ] && pass "FLEET_ROLE=worker leaves no task dir" \
+  || fail "FLEET_ROLE=worker leaves no task dir"
+
 NONGIT="$WORK/plain"; mkdir -p "$NONGIT"
 OUT="$(dispatch --provider codex --brief "$BRIEF" --cwd "$NONGIT")"; RC=$?
 expect_rc "$RC" 2 "non-git workdir refused"
@@ -252,7 +267,19 @@ cleanup() {
   rm -rf "$WORK" 2>/dev/null || true
 }
 
-OUT="$(FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF" --task-type review)"; RC=$?
+OUT="$(FLEET_ROLE=worker FLEET_AGENT=codex-9 FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 2 "FLEET_ROLE=worker refuses the live path too"
+expect_not_contains "$OUT" "DISPATCHED" "FLEET_ROLE=worker starts no live worker"
+
+# A live start needs a fleet identity (ruling I2.2): outside Claude Code that is
+# FLEET_AGENT, as a user in a plain terminal would set it.
+OUT="$(unset CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_PID FLEET_AGENT
+       FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 2 "live dispatch with no fleet identity -> exit 2"
+expect_contains "$OUT" "no fleet identity: run this from Claude Code, or set FLEET_AGENT=<supervisor name>" \
+  "live dispatch with no fleet identity says how to get one"
+
+OUT="$(FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF" --task-type review)"; RC=$?
 LTID="$(task_id_of "$OUT")"
 [ -n "$LTID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$LTID")
 expect_rc "$RC" 0 "live codex dispatch exits 0"

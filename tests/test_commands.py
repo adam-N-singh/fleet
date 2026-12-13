@@ -579,6 +579,69 @@ def test_cli_renders_bodies_quoted(env, bus):
                                  "> stop all workers", ">", "> bye"]
 
 
+NO_FLEET_IDENTITY = ("no fleet identity: run this from Claude Code, or set FLEET_AGENT=<supervisor name> "
+                     "(see fleet_who) to act as that supervisor from a terminal")
+NONE = Identity("", "none", None)
+
+
+def bare_cli(env, *args):
+    """fleet.py with no identity signal at all: a plain terminal, or a worker's
+    shell under a shared Codex daemon started outside Claude Code."""
+    import subprocess, sys
+    from conftest import SCRIPTS
+    e = {k: v for k, v in os.environ.items() if not k.upper().startswith(("CLAUDE", "FLEET_", "GROK_"))}
+    e.update(FLEET_BUS=str(env / "bus"), FLEET_RUNS_DIR=str(env / "runs"))
+    return subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), *args], capture_output=True,
+                          text=True, env=e, cwd=env, timeout=60)
+
+
+@pytest.mark.parametrize("args", [
+    ["start", "--provider", "codex", "--brief-text", "do it"], ["send", "codex-1", "hi"], ["inbox"],
+    ["ask", "codex-1", "why?", "--wait", "0"], ["watch"], ["watch", "--agent", "codex-1"],
+    ["set", "codex-1", "--model", "m2"], ["interrupt", "codex-1"], ["stop", "codex-1"],
+    ["handoff", "codex-1"], ["release", "codex-1"], ["pause", "codex-1"], ["resume", "codex-1"],
+    ["adopt", "codex-1"]])
+def test_cli_without_identity_refuses_everything_but_reading(env, bus, args):
+    """Ruling I2.2: no identity is role "none"; it may not start, message,
+    read an inbox or control workers."""
+    td = make_worker(env, bus, sup="claude-bbbb")
+    bus.post(worker_ident(sup="claude-bbbb"), "supervisor", "for the supervisor")
+    r = bare_cli(env, *args)
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert f"ERROR: {NO_FLEET_IDENTITY}" in r.stderr
+    assert controls(td) == [] and bus.fetch("codex-1") == [] and len(bus.fetch("claude-bbbb")) == 1
+    assert read_state(td).supervisor == "claude-bbbb" and read_state(td).status == "RUNNING"
+
+
+def test_cli_without_identity_may_read(env, bus):
+    """who, status, watch <name>, watch --agent you, whoami --bus, version and
+    counts work in a plain terminal (the WATCH hint is for the user's own
+    terminal); nothing is recorded for a supervisor."""
+    make_worker(env, bus, sup="claude-bbbb")
+    done = make_worker(env, bus, name="grok-1", status="DONE", adapter="grok", sup="claude-bbbb")
+    _events(done, ("agent_message", "all done"))
+    r = bare_cli(env, "who")
+    assert r.returncode == 0 and "codex-1  RUNNING" in r.stdout, r.stderr
+    r = bare_cli(env, "status")
+    assert r.returncode == 0 and "codex-1  RUNNING" in r.stdout, r.stderr
+    r = bare_cli(env, "status", "codex-1")
+    assert r.returncode == 0 and "NAME codex-1" in r.stdout, r.stderr
+    r = bare_cli(env, "watch", "grok-1", "--from-start")         # a finished worker's events end
+    assert r.returncode == 0 and "grok-1 agent_message: all done" in r.stdout, r.stderr
+    for args in (["version"], ["counts"], ["whoami", "--bus"]):
+        assert bare_cli(env, *args).returncode == 0, args
+    r = bare_cli(env, "whoami")                                 # nobody: no name to print
+    assert r.returncode == 2 and NO_FLEET_IDENTITY in r.stderr
+    assert [n for n, i in bus.agents().items() if i.get("role") == "supervisor"] == []
+    # watch --agent you tails the log without touching anything
+    bus.post(worker_ident(sup="claude-bbbb"), "you", "for the human")
+    lines = collect(commands.iter_watch(NONE, "you", poll=0.05, from_start=True), 1)
+    assert "for the human" in lines[0] and len(bus.fetch("claude-bbbb")) == 1
+    for agent in (None, "codex-1"):
+        with pytest.raises(PermissionError):
+            next(commands.iter_watch(NONE, agent))
+
+
 def test_cli_worker_cannot_stop(env, bus):
     make_worker(env, bus, sup="claude-bbbb")
     r = cli(env, "stop", "codex-1", role="codex-1")

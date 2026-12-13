@@ -151,8 +151,27 @@ def test_identity_session_id_arg():
     assert current_identity({}, session_id="abcd1234-x").name == "claude-abcd"
 
 
-def test_identity_default_supervisor():
-    assert current_identity({}) == Identity("supervisor", "supervisor", None)
+def test_identity_bare_env_is_none():
+    """No positive signal is nobody (ruling I2.2), as for the MCP server and the
+    hooks: a shell outside Claude Code is not a supervisor."""
+    assert current_identity({}) == Identity("", "none", None)
+    assert current_identity({"CLAUDECODE": "1"}) == Identity("supervisor", "supervisor", None)
+
+
+def test_identity_invalid_agent_raises():
+    with pytest.raises(IdentityError, match="invalid FLEET_AGENT"):
+        current_identity({"FLEET_AGENT": "../x"})
+
+
+def test_identity_cli_reads_the_session_file_for_claude_pid(tmp_path, monkeypatch):
+    """Same fallback as the MCP server: the session id the hooks recorded for CLAUDE_PID."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    f = tmp_path / ".fleet" / "sessions" / "by-pid" / "4242"
+    f.parent.mkdir(parents=True)
+    f.write_text("beef1234-x\n", encoding="utf-8")
+    assert current_identity({"CLAUDE_PID": "4242"}).name == "claude-beef"
+    assert current_identity({"CLAUDE_PID": "../4242"}) == Identity("", "none", None)
 
 
 @pytest.mark.parametrize("marker", ["GROK_SESSION_ID", "GROK_HOOK_EVENT"])
@@ -164,7 +183,7 @@ def test_grok_marker_without_worker_role_is_none(marker):
     assert current_identity({marker: "x", "CLAUDE_CODE_SESSION_ID": SID, "CLAUDECODE": "1"}) == none
     assert current_identity({marker: "x", "FLEET_AGENT": "boss"}) == none
     assert current_identity({marker: "x"}, session_id=SID) == none
-    assert current_identity({marker: ""}) == Identity("supervisor", "supervisor", None)
+    assert current_identity({marker: "", "CLAUDECODE": "1"}) == Identity("supervisor", "supervisor", None)
 
 
 def test_worker_role_wins_over_grok_markers():

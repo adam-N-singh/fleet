@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from fleetlib import VERSION
-from fleetlib.identity import NO_IDENTITY
+from fleetlib.identity import NO_IDENTITY_CLI
 
 
 def cmd_inspect(args, parser):
@@ -71,7 +71,7 @@ def cmd_start(args):
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     if ident.role != "supervisor":  # before reading anything: a worker (or nobody) gets no further
-        print("ERROR: " + ("workers can't start workers" if ident.role == "worker" else NO_IDENTITY),
+        print("ERROR: " + ("workers can't start workers" if ident.role == "worker" else NO_IDENTITY_CLI),
               file=sys.stderr)
         return 2
     if args.brief is not None:
@@ -111,7 +111,7 @@ def cmd_pilot(args):
 
 def cmd_status(args):
     if not args.task_dir:
-        return _run_command(args, lambda c, ident: c.status(ident, args.name), _print_status)
+        return _run_command(args, lambda c, ident: c.status(ident, args.name), _print_status, read_only=True)
     from fleetlib.pilot import format_status
     try:
         print(format_status(args.task_dir))
@@ -183,16 +183,18 @@ def _print_generic(res):
     return "\n".join(parts)
 
 
-def _run_command(args, fn, render=None):
+def _run_command(args, fn, render=None, read_only=False):
     """Run one fleetlib.commands function as this process's identity; print
-    its dict (JSON with --json). Exit 1 when the result is an error/refusal."""
+    its dict (JSON with --json). Exit 1 when the result is an error/refusal.
+    A process with no fleet identity (role "none": a plain terminal, or a
+    worker's shell that lost its FLEET_ROLE) runs only read_only commands."""
     from fleetlib import commands
     from fleetlib.identity import IdentityError, current_identity
     from fleetlib.paths import NotInRepo
     try:
         ident = current_identity()
-        if ident.role == "none":
-            raise IdentityError(NO_IDENTITY)
+        if ident.role == "none" and not read_only:
+            raise IdentityError(NO_IDENTITY_CLI)
         res = fn(commands, ident)
     except (IdentityError, NotInRepo) as e:
         print(f"ERROR: {e}", file=sys.stderr)
@@ -227,7 +229,7 @@ def cmd_ask(args):
 
 
 def cmd_who(args):
-    return _run_command(args, lambda c, i: c.who(i), _print_who)
+    return _run_command(args, lambda c, i: c.who(i), _print_who, read_only=True)
 
 
 def cmd_set(args):
@@ -243,8 +245,10 @@ def cmd_watch(args):
     from fleetlib.paths import NotInRepo
     try:
         ident = current_identity()
-        if ident.role == "none":
-            raise IdentityError(NO_IDENTITY)
+        # Nobody may tail a worker's events or the messages meant for the user
+        # (the WATCH hint is for the user's own terminal); there is no own inbox.
+        if ident.role == "none" and not (args.name or args.agent == "you"):
+            raise IdentityError(NO_IDENTITY_CLI)
         commands.watch(ident, args.agent, from_start=args.from_start, name=args.name)
     except KeyboardInterrupt:
         return 0
@@ -272,8 +276,8 @@ def cmd_whoami(args):
         return 0
     try:
         ident = current_identity()
-        if ident.role == "none":
-            raise IdentityError(NO_IDENTITY)
+        if ident.role == "none":   # nobody: no name to print (fleet-dispatch.sh falls back on the failure)
+            raise IdentityError(NO_IDENTITY_CLI)
         print(ident.name)
     except IdentityError as e:
         print(f"ERROR: {e}", file=sys.stderr)

@@ -274,6 +274,13 @@ finishes). `scripts/fleet-run.cmd watch` tails your own inbox (a short wake-up
 per message; it marks nothing read), and `watch --agent you` shows the messages
 meant for you.
 
+**From a plain terminal** (outside Claude Code) `fleet-run.cmd` has no fleet
+identity, so it only reads: `watch <name>`, `watch --agent you`, `who`,
+`status`, `inspect`, `recommend`, `counts` and `version`. Anything else
+(`start`, `send`, `ask`, `inbox`, your own `watch`, every control) exits 2. To
+act as a supervisor from a terminal, set `FLEET_AGENT=<supervisor name>` (the
+name `fleet_who` shows, e.g. `claude-ab12`).
+
 ### Taking a session over
 
 Open it in the vendor app and type. The pilot sees you active, holds the
@@ -309,7 +316,12 @@ it is inside a supervising session (`FLEET_AGENT`, `CLAUDE_CODE_SESSION_ID`, the
 session file for `CLAUDE_PID`, or `CLAUDECODE=1`). Inside a Grok session, which
 gives MCP servers a bare environment, it lists no tools; a fleet-launched worker
 gets only the four worker tools. Workers launch without `CLAUDE*` (except
-`CLAUDE_CONFIG_DIR`) or `ORCA_*` variables and with `FLEET_ROLE=worker`.
+`CLAUDE_CONFIG_DIR`) or `ORCA_*` variables and with `FLEET_ROLE=worker`; each
+Codex thread also sets `FLEET_ROLE=worker` (and its own name, supervisor and
+bus) for the shell commands the worker runs, since in shared mode those run
+under the Codex daemon's environment. With `FLEET_ROLE=worker` the fleet CLI
+acts only as that worker and `fleet-dispatch.sh` refuses to run, so a worker's
+shell can't start, stop or steer workers either.
 
 **Codex's own config is not touched by default.** `install.sh --codex-mcp`
 (`install.ps1 -CodexMcp`) opts in to registering the fleet server in

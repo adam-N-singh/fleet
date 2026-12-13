@@ -28,6 +28,13 @@
 
 set -euo pipefail
 
+# Workers never start workers: refuse inside a fleet worker before anything is
+# parsed or exported, on the one-shot and the live path alike.
+if [[ "${FLEET_ROLE:-}" == "worker" ]]; then
+  echo "ERROR: fleet-dispatch.sh refuses to run inside a fleet worker (FLEET_ROLE=worker): workers never start workers" >&2
+  exit 2
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Resolve a working Python (skips Windows Store stubs; may set PY to "py -3").
 # shellcheck source=lib/python.sh

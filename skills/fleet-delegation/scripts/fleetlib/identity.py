@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from typing import Callable, Literal, Mapping
 
 NO_IDENTITY = "no fleet identity in this process"
+# What the CLI says when a process with no identity tries more than reading.
+NO_IDENTITY_CLI = ("no fleet identity: run this from Claude Code, or set FLEET_AGENT=<supervisor name> "
+                   "(see fleet_who) to act as that supervisor from a terminal")
 # A Claude Code session id fleet accepts (it becomes part of a bus name and of
 # the by-pid session file), and a process id as CLAUDE_PID may carry it.
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -84,22 +87,27 @@ def identify(env: Mapping[str, str],
     return NO_ONE, ""
 
 
+def _session_for_pid(env: Mapping[str, str]) -> str | None:
+    """The session id the hooks recorded for CLAUDE_PID (the MCP server's fallback)."""
+    pid = (env.get("CLAUDE_PID") or "").strip()
+    if not PID.fullmatch(pid):
+        return None
+    from .paths import session_file   # lazy: paths is only needed on this path
+    try:
+        lines = session_file(pid).read_text(encoding="utf-8").splitlines()
+    except (OSError, RuntimeError, ValueError):   # RuntimeError: no home directory
+        return None
+    return lines[0] if lines else None
+
+
 def current_identity(env: Mapping[str, str] = os.environ,
                      session_id: str | None = None) -> Identity:
-    """FLEET_ROLE is checked before any other signal, so a worker launched
-    from inside a Claude session never mistakes itself for the supervisor.
-    Next a Grok marker makes the identity "none" (Identity("", "none", None)),
-    whatever Claude-looking signals come with it."""
-    if env.get("FLEET_ROLE") == "worker":
-        agent = env.get("FLEET_AGENT")
-        if not agent:
-            raise IdentityError("FLEET_ROLE=worker but FLEET_AGENT is not set")
-        return Identity(agent, "worker", env.get("FLEET_SUPERVISOR") or None)
-    if any(env.get(k) for k in GROK_MARKERS):
-        return Identity("", "none", None)
-    if env.get("FLEET_AGENT"):
-        return Identity(env["FLEET_AGENT"], "supervisor", None)
-    sid = session_id or env.get("CLAUDE_CODE_SESSION_ID")
-    if sid:
-        return Identity(f"claude-{sid[:4]}", "supervisor", None)
-    return Identity("supervisor", "supervisor", None)
+    """The CLI's identity, by identify() with the MCP server's and the hooks'
+    precedence; the fallback is `session_id` if given, else the session file
+    for CLAUDE_PID. No positive signal is role "none" (a plain terminal, or a
+    worker's shell under a Codex daemon fleet didn't start): the CLI then only
+    reads (ruling I2.2). A malformed worker or agent variable raises."""
+    ident, source = identify(env, lambda: session_id or _session_for_pid(env), "session_id")
+    if source.startswith("invalid"):
+        raise IdentityError(source.removeprefix("invalid: "))
+    return ident

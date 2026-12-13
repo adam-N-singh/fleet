@@ -56,10 +56,15 @@ def _require_supervisor(ident: Identity, op: str) -> None:
         raise PermissionError(f"workers can't {op}" if ident.role == "worker" else NO_IDENTITY)
 
 
-def _touch(bus: Bus, ident: Identity) -> None:
+def _touch(bus: Bus, ident: Identity, *, read_only: bool = False) -> None:
     """Every command that reads or posts calls this first: role "none" (a
-    process fleet doesn't know, e.g. a Grok hook) gets no further."""
+    process fleet doesn't know, e.g. a Grok hook or a plain terminal) gets no
+    further, except into a read-only, non-consuming view (read_only: who,
+    status, a worker's events, messages meant for the user), which records
+    nothing."""
     if ident.role not in ("supervisor", "worker"):
+        if read_only:
+            return
         raise PermissionError(NO_IDENTITY)
     if ident.role == "supervisor":
         bus.touch_supervisor(ident.name)
@@ -236,7 +241,7 @@ def _worker_row(info: dict, st: WorkerState | None, agents: dict[str, dict], now
 
 def who(ident: Identity) -> dict:
     bus = _bus()
-    _touch(bus, ident)
+    _touch(bus, ident, read_only=True)
     agents = bus.agents()
     now = time.time()
     rows = []
@@ -260,7 +265,7 @@ def status(ident: Identity, name: str | None = None) -> dict:
     if ident.role == "worker" and name not in (None, ident.name):
         raise PermissionError("workers can't status other workers")
     bus = _bus()
-    _touch(bus, ident)
+    _touch(bus, ident, read_only=True)
     if name is None and ident.role == "worker":
         name = ident.name
     if name is None:
@@ -570,7 +575,7 @@ def iter_watch(ident: Identity, agent: str | None = None, *, poll: float = 0.5,
     if ident.role == "worker" and agent not in (None, ident.name):
         raise PermissionError("workers can only watch their own inbox")
     bus = _bus()
-    _touch(bus, ident)
+    _touch(bus, ident, read_only=agent == USER_NAME)
     stop = stop or threading.Event()
     if agent in (None, ident.name):
         for m in bus.watch(ident.name, poll=poll, ack=False, stop=stop):
@@ -612,7 +617,7 @@ def iter_watch_events(ident: Identity, name: str, *, poll: float = 0.5,
     if ident.role == "worker" and name != ident.name:
         raise PermissionError("workers can only watch themselves")
     bus = _bus()
-    _touch(bus, ident)
+    _touch(bus, ident, read_only=True)
     info, td = _locate(bus, name)
     if info is None:
         raise LookupError(f"unknown worker '{name}'")
