@@ -4,7 +4,7 @@ This file tracks releases of the fleet plugin, which turns coding agents into su
 
 ## [v0.8.0] - 2026-12-09
 
-- Live workers: Codex and Grok Build run as live sessions (a detached pilot per worker) that the supervisor can message, steer and wake, and that you can watch and join in the vendor's own app; falls back to a private, resumable session when the shared one is not available
+- Live workers (opt-in per provider): with `"live": true` in the registry, Codex and Grok Build run as live sessions (a detached pilot per worker) that the supervisor can message, steer and wake, and that you can watch and join in the vendor's own app; falls back to a private, resumable session when the shared one is not available. Upgrading: an existing registry has no `live` field, and an unset `live` means one-shot, so nothing changes until you run `/fleet-init` or add `"live": true` to the codex or grok entry
 - Fleet MCP server (declared inline in plugin.json) and a file message bus outside the repo; workers get four messaging tools and can never start, stop or steer workers
 - Plugin hooks push worker messages to Claude Code after tool calls and on each prompt; Monitor on watch wakes it while idle; a fit-check reminder fires before implementation subagents
 - Model and effort selection (your words, then registry, then CLI default) validated against what the harness reports; fleet inspect and fleet recommend gather capability and track-record evidence for a fit check across harness+model pairs

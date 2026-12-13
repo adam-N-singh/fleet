@@ -252,8 +252,11 @@ Providers with `"live": true` in the registry (`codex` and `grok`; `/fleet-init`
 and the example file set it) start as **live sessions**: `fleet-dispatch.sh`
 (or the `fleet_start` MCP tool) starts a small detached *pilot* process that
 holds one vendor session open. The `DISPATCHED` block adds `NAME` (`codex-1`),
-`MODE` and `WATCH`. A provider with `"live": false` stays one-shot, and the
-one-shot path, its output and its tests are unchanged. There is **no always-on
+`MODE` and `WATCH`. A provider with `"live": false`, or with no `live` field
+at all, stays one-shot, and the one-shot path, its output and its tests are
+unchanged. **Upgrading from 0.7 or earlier:** your registry has no `live`
+field, so your workers stay one-shot until you run `/fleet-init` (which offers
+it) or add `"live": true` to the `codex` or `grok` entry. There is **no always-on
 fleet service**: a pilot lives only while its worker does, survives the Claude
 session closing, closes an IDLE worker after `FLEET_IDLE_TIMEOUT` (2 h), and
 stops a RUNNING one that has shown no activity for `FLEET_STALL_TIMEOUT` (1 h:

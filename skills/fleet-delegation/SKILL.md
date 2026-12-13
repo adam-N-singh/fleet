@@ -205,7 +205,10 @@ writes it) runs as a **live session** instead of a one-shot command: a small
 detached pilot process keeps the vendor session open, so you can message it
 mid-task, wake it after it finishes, and the user can watch and join it in the
 vendor's own app. `fleet-dispatch.sh` and the `fleet_start` MCP tool both start
-one; set `"live": false` to keep a provider one-shot.
+one; set `"live": false` to keep a provider one-shot. An entry with no `live`
+field is one-shot too: a registry written before 0.8 has none, so if the user
+expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
+`/fleet-init` or add `"live": true` to the codex or grok entry.
 
 - **Visible and joinable.** Sessions are meant to appear in the vendor app
   (Codex app; `grok dashboard`). The `DISPATCHED` block says which `MODE` is
