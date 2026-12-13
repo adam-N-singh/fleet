@@ -295,6 +295,14 @@ def _prepare(ident: Identity, name: str, op: str):
     return bus, td, read_state(td)
 
 
+def _not_owner(ident: Identity, name: str, st: WorkerState) -> dict | None:
+    """The refusal for a control the worker's pilot would drop: it takes
+    controls only from the worker's own supervisor (fleet_adopt changes that)."""
+    if st.supervisor != ident.name:
+        return {"error": f"{name} belongs to {st.supervisor}; use fleet_adopt if that supervisor is gone"}
+    return None
+
+
 def _control(ident: Identity, name: str, op: str, **args) -> dict:
     got = _prepare(ident, name, op)
     if isinstance(got, dict):
@@ -302,6 +310,9 @@ def _control(ident: Identity, name: str, op: str, **args) -> dict:
     _, td, st = got
     if not _pilot_alive(st):
         return {"error": _dead_text(name, st)}
+    refused = _not_owner(ident, name, st)
+    if refused:
+        return refused
     write_control(td, op, ident.name, **args)
     return {"name": name, "op": op, "queued": True}
 
@@ -338,6 +349,9 @@ def set_model(ident: Identity, name: str, model: str | None = None, effort: str 
     _, td, st = got
     if not _pilot_alive(st):
         return {"error": _dead_text(name, st)}
+    refused = _not_owner(ident, name, st)
+    if refused:
+        return refused
     if not model and not effort:
         return {"error": "set needs a model, an effort, or both"}
     from . import inspectors  # lazy: spawns the harness on a cache miss
@@ -360,6 +374,9 @@ def stop(ident: Identity, name: str) -> dict:
         return got
     _, td, st = got
     if _pilot_alive(st):
+        refused = _not_owner(ident, name, st)
+        if refused:
+            return refused
         write_control(td, "stop", ident.name)
         return {"name": name, "op": "stop", "queued": True}
     if st.status in TERMINAL:   # it already ended (FAILED, RATE_LIMITED, ...): keep why
@@ -375,6 +392,9 @@ def handoff(ident: Identity, name: str) -> dict:
     _, td, st = got
     out = {"name": name, "op": "handoff", "ledger": _ledger_command(st)}
     if _pilot_alive(st):
+        refused = _not_owner(ident, name, st)
+        if refused:
+            return refused
         write_control(td, "handoff", ident.name)
         out["queued"] = True
     else:
@@ -390,6 +410,9 @@ def release(ident: Identity, name: str) -> dict:
         return got
     bus, td, st = got
     if _pilot_alive(st):
+        refused = _not_owner(ident, name, st)
+        if refused:
+            return refused
         write_control(td, "release", ident.name)
         return {"name": name, "op": "release", "queued": True}
     return {"name": name, "op": "release", "released": bus.release(name),

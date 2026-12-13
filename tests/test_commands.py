@@ -710,3 +710,26 @@ def test_stop_on_dead_nonterminal_worker_marks_it_done(env, bus, status):
     assert commands.stop(SUP, "codex-1")["status"] == "DONE"
     st = read_state(td)
     assert st.status == "DONE" and st.pilot_exit_reason == "stopped"
+
+
+# ---- a supervisor controls only its own workers (M5) ---------------------------------------
+
+NOT_OWNER = Identity("claude-bbbb", "supervisor", None)
+
+
+@pytest.mark.parametrize("op,args", [
+    ("interrupt", ()), ("pause", ()), ("resume", ()), ("stop", ()), ("handoff", ()), ("release", ()),
+    ("set_model", ("m2",))])
+def test_non_owner_controls_are_refused_not_queued(env, bus, monkeypatch, op, args):
+    td = make_worker(env, bus)                     # owned by claude-aaaa, pilot alive
+    monkeypatch.setattr("fleetlib.inspectors.inspect", lambda h, **k: {"models": [{"id": "m2"}]})
+    res = getattr(commands, op)(NOT_OWNER, "codex-1", *args)
+    assert res == {"error": "codex-1 belongs to claude-aaaa; use fleet_adopt if that supervisor is gone"}
+    assert controls(td) == []
+
+
+def test_non_owner_may_still_adopt(env, bus):
+    td = make_worker(env, bus)
+    res = commands.adopt(NOT_OWNER, "codex-1")
+    assert res["adopted"] == "codex-1" and read_state(td).supervisor == "claude-bbbb"
+    assert commands.interrupt(NOT_OWNER, "codex-1") == {"name": "codex-1", "op": "interrupt", "queued": True}
