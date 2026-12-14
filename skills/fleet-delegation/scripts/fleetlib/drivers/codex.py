@@ -43,7 +43,7 @@ DAEMON_TIMEOUT = 60.0     # `codex app-server daemon start`
 HANDSHAKE_TIMEOUT = 30.0  # the proxy's WebSocket upgrade
 PROBE_INTERVAL = 60.0     # shared mode: how often the upstream is probed (FLEET_CODEX_PROBE_INTERVAL)
 PROBE_TIMEOUT = 10.0      # a probe that gets no answer in this long means the upstream is lost
-PROBE_METHOD = "account/rateLimits/read"   # cheap, read-only, in the recorded fixtures
+PROBE_METHOD = "thread/loaded/list"   # local (no network fetch), read-only, recorded; the daemon answers it from memory
 STALE_TURN = -32600       # turn/steer on a turn that is no longer active
 TEXT_CAP = 2000           # longest turn input copied into a turn_started event
 # After `thread/status/changed` to systemError, how long the active turn's own
@@ -374,7 +374,8 @@ class CodexDriver(ProcessDriver):
                 return True   # an RPC error is an answer: the link is alive
             if e.code == TIMEOUT:
                 if self._last_rx > sent:
-                    return True   # the server talked meanwhile: slow, not gone
+                    self._probe_wake.set()   # the current connection talked meanwhile: slow, not gone; probe again at once
+                    return True
                 why = f"no answer to a liveness probe within {PROBE_TIMEOUT:g}s"
             else:
                 why = "the connection closed"
@@ -409,6 +410,7 @@ class CodexDriver(ProcessDriver):
     def _reconnect(self, why: str) -> bool:
         """(lock held) Replace the lost connection and resume the thread."""
         tid = self._active
+        user = tid is not None and tid not in self._own   # another client's turn (codex agents), not ours
         self._emit("system", f"the connection to the Codex app-server was lost ({why}); the daemon restarted, "
                              "often an auto-update. fleet is reconnecting", connection_lost=True, reason=why)
         # Whatever ran on the old connection is gone with it.
@@ -418,7 +420,7 @@ class CodexDriver(ProcessDriver):
         self._own.clear()
         if tid is not None:
             msg = f"the connection to the Codex app-server was lost during turn {tid}"
-            self._emit("error", msg, kind="other", code=None, message=msg, turn_id=tid, connection_lost=True)
+            self._emit("error", msg, kind="other", code=None, message=msg, turn_id=tid, connection_lost=True, user=user)
         if self._peer is not None:
             self._peer.close()
         if self._proc is not None:
@@ -487,13 +489,14 @@ class CodexDriver(ProcessDriver):
 
     def _on_notification(self, method: str, params: dict, gen: int | None = None) -> None:
         # Reader thread: never block here, never call request() from here.
-        self._last_rx = time.monotonic()
+        if gen is None or gen == self._gen:
+            self._last_rx = time.monotonic()   # only the current connection proves life
         self._queue.put(("n", method, params, self._gen if gen is None else gen))
 
     def _on_request(self, method: str, params: dict, gen: int | None = None) -> Any:
-        self._last_rx = time.monotonic()
         if gen is not None and gen != self._gen:
             raise RuntimeError("stale connection")   # the peer was replaced; it is closed anyway
+        self._last_rx = time.monotonic()
         params = params if isinstance(params, dict) else {}
         what = params.get("command") or params.get("reason") or params.get("message") or ""
         if isinstance(what, list):

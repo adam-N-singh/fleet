@@ -39,6 +39,9 @@ def handle(self, mid, method, params):
     self.last_method = method
     if getattr(self, "muted", False):
         return                      # logged by serve(), never answered
+    if method == "thread/loaded/list":   # the probe; the stub does not serve it
+        self.result(mid, {"data": [self.thread_id], "nextCursor": None})
+        return
     orig_handle(self, mid, method, params)
 
 
@@ -211,10 +214,36 @@ def test_turn_running_on_the_lost_connection_is_ended_with_an_error(rc):
     rc.upstream("mute")
     _, err = ev.wait("error", timeout=20)
     assert err["data"]["turn_id"] == tid and "lost" in err["text"]
+    assert err["data"]["user"] is False             # our own turn
     assert not err["data"].get("exited")            # the worker itself lives on: it reconnects
     ev.wait(_back, timeout=30)
     assert d.alive and not d.running
     assert d.steer("anyone?") is False              # no stale turn bookkeeping
+
+
+def test_lost_user_turn_is_marked_as_the_users(rc):
+    # A turn typed into `codex agents` (not ours) running when the connection is lost: the
+    # pilot only posts a notice for a failed user turn, it must not fail the worker.
+    d, ev = rc.make()
+    d.open()
+    with d._lock:
+        d._active = "user-turn-1"
+    rc.upstream("mute")
+    _, err = ev.wait("error", timeout=20)
+    assert err["data"]["turn_id"] == "user-turn-1" and err["data"]["user"] is True
+    assert not err["data"].get("exited")
+    ev.wait(_back, timeout=30)
+
+
+def test_probe_is_a_local_rpc_and_only_current_traffic_counts_as_life(rc):
+    assert codex_mod.PROBE_METHOD == "thread/loaded/list"
+    d, _ = rc.make()
+    d.open()
+    d._last_rx = 0.0
+    d._on_notification("warning", {"message": "x"}, d._gen - 1)   # an old connection's traffic
+    assert d._last_rx == 0.0
+    d._on_notification("warning", {"message": "x"})
+    assert d._last_rx > 0.0
 
 
 def test_stale_peer_traffic_is_ignored_after_a_reconnect(rc):
@@ -318,7 +347,7 @@ def test_no_probe_thread_in_private_mode(rc, monkeypatch):
 def test_a_healthy_connection_is_probed_and_left_alone(rc):
     d, ev = rc.make()
     d.open()
-    n0 = len(rc.requests("account/rateLimits/read"))
-    assert wait_until(lambda: len(rc.requests("account/rateLimits/read")) >= n0 + 2, 10)
+    n0 = len(rc.requests("thread/loaded/list"))
+    assert wait_until(lambda: len(rc.requests("thread/loaded/list")) >= n0 + 2, 10)
     assert not [e for e in ev.of("system") if "lost" in e["text"]]
     assert rc.requests("thread/resume") == []
