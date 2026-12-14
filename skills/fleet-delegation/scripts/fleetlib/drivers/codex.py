@@ -11,17 +11,27 @@ sandbox from the spec and approval policy "never". Approval requests the server
 sends anyway are declined. Turns are never queued with `codex queue`; a message
 for a running turn is a `turn/steer` (R14). Errors are acted on only when a turn
 completes as failed; an `error` with willRetry is informational (R13).
+
+Shared mode and the daemon: the daemon restarts (Codex auto-updates restart
+it) while the `codex app-server proxy` child stays alive, leaving the worker
+connected to nothing: no events, every request timing out. The driver treats
+"the proxy closed its connection while running" and "a probe RPC got no
+answer" (every PROBE_INTERVAL, and at once after any RPC timeout) as the
+upstream being lost, and reconnects once: daemon start, a new proxy,
+`thread/resume` of the same thread. A message whose turn/start timed out is
+never resent; the pilot holds it. If the reconnect fails the worker dies.
 """
 from __future__ import annotations
 
 import os
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
 from ..inspectors import CLIENT_VERSION, normalize_codex
-from ..jsonrpc import RpcError, kill_tree, spawn_peer
+from ..jsonrpc import PEER_CLOSED, TIMEOUT, RpcError, kill_tree, spawn_peer
 from ..paths import cli_argv, fleet_home
 from .base import DriverError, OpenResult, WorkerSpec, without_claude_vars, worker_env
 from .process import ProcessDriver
@@ -31,6 +41,9 @@ TURN_RPC_TIMEOUT = 30.0   # turn/steer, turn/interrupt
 QUOTA_TIMEOUT = 15.0      # account/rateLimits/read
 DAEMON_TIMEOUT = 60.0     # `codex app-server daemon start`
 HANDSHAKE_TIMEOUT = 30.0  # the proxy's WebSocket upgrade
+PROBE_INTERVAL = 60.0     # shared mode: how often the upstream is probed (FLEET_CODEX_PROBE_INTERVAL)
+PROBE_TIMEOUT = 10.0      # a probe that gets no answer in this long means the upstream is lost
+PROBE_METHOD = "account/rateLimits/read"   # cheap, read-only, in the recorded fixtures
 STALE_TURN = -32600       # turn/steer on a turn that is no longer active
 TEXT_CAP = 2000           # longest turn input copied into a turn_started event
 # After `thread/status/changed` to systemError, how long the active turn's own
@@ -114,6 +127,13 @@ class CodexDriver(ProcessDriver):
         self._last_msg: dict[str, str] = {}  # turn -> last agentMessage text seen
         self._errors: dict[str, dict] = {}   # turn -> its non-retried `error`
         self._tokens: dict[str, int] = {}
+        self._gen = 0                        # connection generation; stale peers' traffic is ignored
+        self._last_rx = 0.0                  # monotonic time of the last inbound message
+        self._reconnect_guard = threading.Lock()   # one reconnect at a time
+        self._probe_wake = threading.Event()       # set: probe now (or, when closing, stop)
+        self._probe_thread: threading.Thread | None = None
+        self._argv: list[str] | None = None
+        self._step = ""                      # the connect step in progress, for failure messages
 
     # -- Driver API ----------------------------------------------------------------
 
@@ -125,6 +145,7 @@ class CodexDriver(ProcessDriver):
                 argv = cli_argv("codex")
             except (ValueError, FileNotFoundError) as e:
                 raise DriverError(f"codex: {e}") from e
+            self._argv = argv
             mode = "private" if os.environ.get("FLEET_CODEX_MODE", "").strip().lower() == "private" else "shared"
             if mode == "shared":
                 why = self._start_shared(argv)
@@ -150,7 +171,7 @@ class CodexDriver(ProcessDriver):
             self._opened = True
             self._start_workers()
             if mode == "shared":
-                hint = f"visible in the Codex app and `codex agents` (thread {tid})"
+                hint = f"visible in `codex agents` (thread {tid}); the Codex desktop app does not list it"
             else:
                 hint = f"fleet-run.cmd watch {self.spec.name}; afterwards: codex resume {tid}"
             self._emit("session", f"codex thread {tid} ({mode})", session_id=tid, mode=mode, watch=hint,
@@ -176,6 +197,8 @@ class CodexDriver(ProcessDriver):
             try:
                 res = self._peer.request("turn/start", params, timeout=RPC_TIMEOUT)
             except RpcError as e:
+                if e.code == TIMEOUT:
+                    self._probe_soon()   # a dead upstream looks like this; the message is NOT resent
                 raise DriverError(f"codex turn/start failed: {e.message}", code=e.code) from e
             tid = ((res or {}).get("turn") or {}).get("id")
             if not tid:
@@ -197,6 +220,8 @@ class CodexDriver(ProcessDriver):
                          timeout=TURN_RPC_TIMEOUT)
             return True
         except RpcError as e:
+            if e.code == TIMEOUT:
+                self._probe_soon()
             if e.code != STALE_TURN:  # -32600: the turn ended underneath; expected, not news
                 self._emit("system", f"codex turn/steer failed: {e.message}", code=e.code, turn_id=tid)
             return False
@@ -210,6 +235,8 @@ class CodexDriver(ProcessDriver):
         try:
             peer.request("turn/interrupt", {"threadId": thread, "turnId": tid}, timeout=TURN_RPC_TIMEOUT)
         except RpcError as e:
+            if e.code == TIMEOUT:
+                self._probe_soon()
             self._emit("system", f"codex turn/interrupt failed: {e.message}", code=e.code, turn_id=tid)
 
     def set_model(self, model: str | None, effort: str | None) -> bool:
@@ -226,6 +253,7 @@ class CodexDriver(ProcessDriver):
         """Start (or find) the daemon and connect through the proxy; the reason
         it failed, or None."""
         cmd = argv + ["app-server", "daemon", "start"]
+        self._step = "daemon start"
         # The daemon outlives this task and may inherit the log handle, so its log
         # is per user (~/.fleet/logs), never in the task's directory, which an open
         # handle would keep locked on Windows. Per-task driver logs stay there.
@@ -252,15 +280,19 @@ class CodexDriver(ProcessDriver):
 
     def _connect(self, argv: list[str], framing: str) -> None:
         what = " ".join(["codex"] + argv[argv.index("app-server"):]) if "app-server" in argv else "codex"
+        self._gen += 1
+        gen = self._gen   # this connection's traffic is tagged with it; an older one's is dropped
         env = worker_env(os.environ, name=self.spec.name, supervisor=self.spec.supervisor,
                          bus_root=self.spec.bus_root)
         try:
             proc, peer = spawn_peer(argv, cwd=self.spec.cwd, env=env,
                                     stderr_path=self._log_dir / "codex-app-server.err",
-                                    on_notification=self._on_notification, on_request=self._on_request,
+                                    on_notification=lambda m, p: self._on_notification(m, p, gen),
+                                    on_request=lambda m, p: self._on_request(m, p, gen),
                                     framing=framing)
         except OSError as e:
             raise DriverError(f"{what} did not start: {e}") from e
+        self._step = "handshake"
         failure: list[BaseException] = []
         done = threading.Event()
 
@@ -278,6 +310,7 @@ class CodexDriver(ProcessDriver):
         try:
             if failure:
                 raise DriverError(f"{what}: {failure[0]}")
+            self._step = "initialize"
             try:
                 peer.request("initialize", {"clientInfo": {"name": "fleet", "version": CLIENT_VERSION}},
                              timeout=RPC_TIMEOUT)
@@ -290,8 +323,134 @@ class CodexDriver(ProcessDriver):
             raise
         self._proc, self._peer = proc, peer
 
-    def _thread_params(self) -> dict:
+    # -- the daemon going away (shared mode) ---------------------------------------------
+
+    def _start_workers(self) -> None:
+        super()._start_workers()
+        if self._mode == "shared":
+            t = threading.Thread(target=self._probe_loop, name=f"{self.NAME}-{self.spec.name}-probe", daemon=True)
+            t.start()
+            self._workers.append(t)   # close() joins it
+
+    def _on_close(self) -> None:
+        self._probe_wake.set()
+
+    @staticmethod
+    def _probe_interval() -> float:
+        try:
+            v = float(os.environ.get("FLEET_CODEX_PROBE_INTERVAL", ""))
+        except ValueError:
+            v = 0.0
+        return v if v > 0 else PROBE_INTERVAL
+
+    def _probe_soon(self) -> None:
+        """An RPC timed out: probe now rather than at the next interval."""
+        if self._mode == "shared":
+            self._probe_wake.set()
+
+    def _probe_loop(self) -> None:
+        interval = self._probe_interval()
+        while True:
+            self._probe_wake.wait(interval)
+            if self._closed or self._dead:
+                return
+            self._probe_wake.clear()
+            if not self._probe():
+                self._queue.put(("dead", None))   # the reconnect failed: the death path
+                return
+
+    def _probe(self) -> bool:
+        """One liveness probe. False only when the upstream was lost and the
+        reconnect failed (the worker is dead)."""
+        peer = self._peer
+        if peer is None or self._reconnecting:
+            return True
+        sent = time.monotonic()
+        try:
+            peer.request(PROBE_METHOD, {}, timeout=PROBE_TIMEOUT)
+            return True
+        except RpcError as e:
+            if e.code not in (TIMEOUT, PEER_CLOSED):
+                return True   # an RPC error is an answer: the link is alive
+            if e.code == TIMEOUT:
+                if self._last_rx > sent:
+                    return True   # the server talked meanwhile: slow, not gone
+                why = f"no answer to a liveness probe within {PROBE_TIMEOUT:g}s"
+            else:
+                why = "the connection closed"
+        return self._upstream_lost(peer, why)
+
+    def _peer_lost(self, proc, peer) -> bool:
+        # ProcessDriver hook: the proxy closed its connection but is still running.
+        if self._mode != "shared":
+            return False
+        return self._upstream_lost(peer, "the proxy closed its connection to the daemon")
+
+    def _upstream_lost(self, peer, why: str) -> bool:
+        """Reconnect once, under the lock. True: the worker lives (reconnected,
+        or someone else is doing it, or `peer` is already replaced, or we are
+        closing). False: the reconnect failed; the caller takes the death path."""
+        if not self._reconnect_guard.acquire(blocking=False):
+            return True   # a reconnect is already running
+        try:
+            self._reconnecting = True   # alive stays True while we wait for the lock
+            with self._lock:
+                if self._closed:
+                    return True
+                if self._dead:
+                    return False
+                if peer is not self._peer:
+                    return True
+                return self._reconnect(why)
+        finally:
+            self._reconnecting = False
+            self._reconnect_guard.release()
+
+    def _reconnect(self, why: str) -> bool:
+        """(lock held) Replace the lost connection and resume the thread."""
+        tid = self._active
+        self._emit("system", f"the connection to the Codex app-server was lost ({why}); the daemon restarted, "
+                             "often an auto-update. fleet is reconnecting", connection_lost=True, reason=why)
+        # Whatever ran on the old connection is gone with it.
+        self._active = None
+        for d in (self._foreign, self._last_msg, self._errors):
+            d.clear()
+        self._own.clear()
+        if tid is not None:
+            msg = f"the connection to the Codex app-server was lost during turn {tid}"
+            self._emit("error", msg, kind="other", code=None, message=msg, turn_id=tid, connection_lost=True)
+        if self._peer is not None:
+            self._peer.close()
+        if self._proc is not None:
+            kill_tree(self._proc)
+        why_not = self._start_shared(self._argv or cli_argv("codex"))
+        if self._closed:
+            self._teardown()
+            return True
+        if why_not:
+            return self._reconnect_failed(self._step or "connect", why_not)
+        try:
+            self._peer.request("thread/resume", self._thread_params(self._thread_id), timeout=RPC_TIMEOUT)
+        except RpcError as e:
+            return self._reconnect_failed("thread/resume", e.message)
+        if self._closed:
+            return True
+        self._emit("system", f"reconnected to the Codex app-server; thread {self._thread_id} resumed",
+                   reconnected=True, session_id=self._thread_id)
+        return True
+
+    def _reconnect_failed(self, step: str, why: str) -> bool:
+        msg = f"could not reconnect to the Codex app-server ({step} failed: {why}); the worker is ending"
+        self._emit("error", msg, kind="other", code=None, message=msg, step=step, connection_lost=True,
+                   exited=True, exit_code=None)
+        self._diag(msg)
+        return False
+
+    def _thread_params(self, resume: str | None = None) -> dict:
+        """thread/start params; with `resume` (or a spec.resume), thread/resume's
+        (the same overrides plus the thread id)."""
         s = self.spec
+        resume = resume or s.resume
         worker = {"FLEET_ROLE": "worker", "FLEET_AGENT": s.name, "FLEET_SUPERVISOR": s.supervisor,
                   "FLEET_BUS": s.bus_root}
         params: dict[str, Any] = {
@@ -316,21 +475,25 @@ class CodexDriver(ProcessDriver):
                 "shell_environment_policy": {"set": dict(worker)},
             },
         }
-        if s.resume:
+        if resume:
             # thread/resume takes the same overrides: a resumed thread is held to
             # the same sandbox, approval policy and fleet server.
-            params = {"threadId": s.resume, **params}
+            params = {"threadId": resume, **params}
         if self._model:
             params["model"] = self._model
         return params
 
     # -- incoming --------------------------------------------------------------------
 
-    def _on_notification(self, method: str, params: dict) -> None:
+    def _on_notification(self, method: str, params: dict, gen: int | None = None) -> None:
         # Reader thread: never block here, never call request() from here.
-        self._queue.put(("n", method, params))
+        self._last_rx = time.monotonic()
+        self._queue.put(("n", method, params, self._gen if gen is None else gen))
 
-    def _on_request(self, method: str, params: dict) -> Any:
+    def _on_request(self, method: str, params: dict, gen: int | None = None) -> Any:
+        self._last_rx = time.monotonic()
+        if gen is not None and gen != self._gen:
+            raise RuntimeError("stale connection")   # the peer was replaced; it is closed anyway
         params = params if isinstance(params, dict) else {}
         what = params.get("command") or params.get("reason") or params.get("message") or ""
         if isinstance(what, list):
@@ -346,7 +509,9 @@ class CodexDriver(ProcessDriver):
 
     # ProcessDriver hooks
     def _dispatch(self, item: tuple) -> None:
-        _, method, params = item
+        _, method, params, gen = item
+        if gen != self._gen:
+            return   # from a connection that has since been replaced
         self._handle(method, params if isinstance(params, dict) else {})
 
     def _active_turn(self) -> str | None:
@@ -390,7 +555,8 @@ class CodexDriver(ProcessDriver):
                 # turn as failed anyway, or the worker stays RUNNING forever.
                 tid = self._active
                 t = threading.Timer(SYSTEM_ERROR_GRACE, self._queue.put,
-                                    args=(("n", SYSTEM_ERROR_END, {"threadId": self._thread_id, "turnId": tid}),))
+                                    args=(("n", SYSTEM_ERROR_END, {"threadId": self._thread_id, "turnId": tid},
+                                           self._gen),))
                 t.daemon = True
                 t.start()
         elif method == SYSTEM_ERROR_END:

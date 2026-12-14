@@ -53,6 +53,7 @@ class ProcessDriver:
         self._mode: str | None = None
         self._model, self._effort = spec.model, spec.effort
         self._opened = self._dead = self._closed = False
+        self._reconnecting = False           # a subclass is swapping the connection (still alive)
         self._queue: queue.Queue = queue.Queue()
         self._workers: list[threading.Thread] = []
 
@@ -73,10 +74,18 @@ class ProcessDriver:
     def _on_close(self) -> None:
         """close() runs this before the process is ended."""
 
+    def _peer_lost(self, proc, peer) -> bool:
+        """The peer's connection ended while its process is still running. A
+        subclass that can replace the connection does it here (blocking) and
+        returns True; False (the default) means the driver is dead."""
+        return False
+
     # -- Driver API ----------------------------------------------------------------
 
     @property
     def alive(self) -> bool:
+        if self._opened and self._reconnecting and not self._dead and not self._closed:
+            return True   # the connection is being replaced; not dead (yet)
         proc, peer = self._proc, self._peer
         return (self._opened and not self._dead and not self._closed and proc is not None
                 and proc.poll() is None and not peer.closed)
@@ -126,15 +135,22 @@ class ProcessDriver:
                 self._diag(f"handling {item[1] if item[0] == 'n' else item[0]}: {e!r}")
 
     def _watch(self) -> None:
-        proc, peer = self._proc, self._peer
-        while not self._closed:
-            if peer.closed or proc.poll() is not None:
+        while not self._closed and not self._dead:
+            proc, peer = self._proc, self._peer   # re-read: a reconnect replaces both
+            if self._reconnecting:
+                time.sleep(0.05)
+            elif peer.closed or proc.poll() is not None:
                 deadline = time.monotonic() + EXIT_GRACE
                 while (proc.poll() is None or not peer.closed) and time.monotonic() < deadline:
                     time.sleep(0.05)
+                if self._reconnecting or proc is not self._proc:
+                    continue   # a reconnect ended this connection (or has replaced it): not a death
+                if proc.poll() is None and not self._closed and self._peer_lost(proc, peer):
+                    continue
                 self._queue.put(("dead", proc.poll()))
                 return
-            time.sleep(0.1)
+            else:
+                time.sleep(0.1)
 
     def _on_death(self, code: int | None) -> None:
         with self._lock:

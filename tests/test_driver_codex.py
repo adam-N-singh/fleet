@@ -107,7 +107,8 @@ def test_open_shared_and_first_turn_completes(codex, capfd):
     d, ev = codex.make({"turns": [{"final": "ALL DONE"}]})
     res = d.open()
     assert res.mode == "shared" and res.session_id == FIX_THREAD
-    assert res.watch_hint == f"visible in the Codex app and `codex agents` (thread {FIX_THREAD})"
+    assert res.watch_hint == (f"visible in `codex agents` (thread {FIX_THREAD}); "
+                              "the Codex desktop app does not list it")
     assert d.alive and not d.running
     tid = d.start_turn("Call the echo_env tool.")
     _, done = ev.wait("turn_completed")
