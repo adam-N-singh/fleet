@@ -53,6 +53,10 @@ STATUS_CHARS = 300      # of a finished turn's final text, in the status message
 START_WAIT = 15.0       # start_live waits this long for the session id
 STATE_WAIT = 5.0        # the pilot waits this long for start_live's state.json
 ERROR_STATUS = {"rate": "RATE_LIMITED", "auth": "AUTH_ERROR"}
+# "plan" (the user's plan excludes the model) is deliberately not here: it is
+# not a rate limit, sets no cooldown, and the worker stays alive (fleet_set can
+# switch its model), so it never becomes a terminal status of a started turn.
+PLAN_ADVICE = "use a model your plan includes (for example a grok-* model), or buy credits"
 # The longest fleet_ask waits for its answer. For that long after a worker's
 # question, the pilot leaves an answer to it for the ask to collect.
 MAX_ASK_WAIT = 50
@@ -553,6 +557,7 @@ class Pilot:
         self.pending_error: tuple[str, str] | None = None   # an error of our turn, not yet settled
         self.error_noted = False    # ... and the supervisor was told about it
         self.error_fresh = False    # ... and it arrived this tick (its turn_completed may be right behind)
+        self.plan_verdicts: dict[str, str | None] = {}   # model -> the CLI's "not included" line, or None
         self.died: str | None = None
 
     # -- events and messages ----------------------------------------------------------
@@ -659,8 +664,14 @@ class Pilot:
         try:
             st.turn_id = self.driver.start_turn(spec.brief_text)
         except DriverError as e:
-            return self._fail(e.kind, str(e))
-        st.status, st.last_activity, self.last_event = "RUNNING", time.time(), time.monotonic()
+            kind, message = self._diagnose(e.kind, str(e))
+            if kind != "plan":
+                return self._fail(kind, message)
+            # the session is open: the worker waits for a model its plan includes
+            self._report_error(kind, message)
+            st.status, st.turn_id, st.last_activity = "IDLE", None, time.time()
+        else:
+            st.status, st.last_activity, self.last_event = "RUNNING", time.time(), time.monotonic()
         self._save()
         while True:
             rc = self._tick()
@@ -694,6 +705,13 @@ class Pilot:
                 # turn_completed back to back: give the latter a tick to land
                 # before taking the error as the end of the turn.
                 self.error_fresh = False
+            elif kind == "plan":
+                # the plan excludes the model: the turn is over, the worker is
+                # not (fleet_set can switch its model)
+                if not self.error_noted:
+                    self._report_error(kind, message)
+                self.pending_error, self.error_noted = None, False
+                st.status, st.turn_id = "IDLE", None
             else:
                 return self._fail(kind, message)
         rc = self._controls()
@@ -773,7 +791,7 @@ class Pilot:
             elif data.get("user"):
                 self._system(f"{self.name}: a turn the user started failed: {message}")
             else:
-                self.pending_error = (data.get("kind") or "other", message)
+                self.pending_error = self._diagnose(data.get("kind") or "other", message)
                 self.error_noted, self.error_fresh = False, True
         elif t == "system" and data.get("exited"):
             self.died = text
@@ -789,11 +807,37 @@ class Pilot:
             self.note("system", f"could not write the cooldown file: {e}")
         return secs
 
+    def _diagnose(self, kind: str, message: str) -> tuple[str, str]:
+        """Find the real cause of a Grok `rate` error. Grok reports a model the
+        user's plan excludes as "Rate limited" (its error data usually says
+        more, and the driver then reports `plan` itself); when it does not, a
+        one-shot `grok -p` shows the CLI's own sentence. That probe runs at most
+        once per worker and model: the verdict is kept. A model found excluded
+        is recorded for fleet_start/fleet_set. Anything else stays as it was."""
+        st = self.st
+        if kind == "rate" and st.adapter == "grok" and st.model:
+            if st.model not in self.plan_verdicts:
+                from .drivers import grok as grok_driver
+                self.plan_verdicts[st.model] = grok_driver.probe_plan_exclusion(st.model, self.spec.get("cwd"))
+            line = self.plan_verdicts[st.model]
+            if line:
+                kind, message = "plan", line
+        elif kind == "plan" and st.model:
+            self.plan_verdicts.setdefault(st.model, message)
+        if kind == "plan" and st.model:
+            from . import inspectors
+            inspectors.record_excluded(st.adapter, st.model, message)
+        return kind, message
+
     def _report_error(self, kind: str, message: str) -> None:
         """One system message for an error inside a turn that went on (or
         still completed); the worker keeps running. A rate error still sets
         the provider's cooldown: that signal must not be lost."""
         self.error_noted = True
+        if kind == "plan":
+            self._system(f"{self.name}: {message} — {PLAN_ADVICE}. The worker is still alive: "
+                         "fleet_set can switch its model.")
+            return
         notice = f"{self.name}: a {kind} error in its turn, which went on: {message}"
         if kind == "rate":
             secs = self._write_cooldown()
@@ -810,6 +854,8 @@ class Pilot:
                        "provider in the cascade.")
         elif status == "AUTH_ERROR":
             notice += f" — the user needs to re-authenticate the {self.st.adapter} CLI."
+        elif kind == "plan":   # the session could not even open on this model
+            notice += f" — {PLAN_ADVICE}."
         return self._finish(status, status.lower(), error=message, notice=notice)
 
     def _finish(self, status: str, reason: str, *, error: str | None = None, notice: str | None = None) -> int:
@@ -943,9 +989,12 @@ class Pilot:
                     st.turn_id = self.driver.start_turn(text)
                 except DriverError as e:
                     self.bus.untake(self.name, m.id)
-                    if e.kind in ERROR_STATUS:   # rate or auth: as for the brief's turn
-                        return self._fail(e.kind, str(e))
-                    self._wake_refused(m, e)
+                    kind, why = self._diagnose(e.kind, str(e))
+                    if kind in ERROR_STATUS:   # rate or auth: as for the brief's turn
+                        return self._fail(kind, why)
+                    if kind == "plan":
+                        why = f"{why} — {PLAN_ADVICE}"
+                    self._wake_refused(m, DriverError(why, kind=kind, code=e.code))
                     continue
                 st.status, st.last_activity, st.wake_queued = "RUNNING", time.time(), False
                 self.last_event = time.monotonic()   # a new turn: the stall clock starts now

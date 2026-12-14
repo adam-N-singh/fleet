@@ -61,6 +61,7 @@ def _kill_tree(pid):
 class Live:
     def __init__(self, tmp_path, home):
         self.tmp = tmp_path
+        self.home = home
         self.repo = tmp_path / "repo"
         self.repo.mkdir()
         git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
@@ -946,3 +947,109 @@ def test_launch_detached_posix_starts_a_new_session(tmp_path, monkeypatch):
     monkeypatch.setattr(pilot_mod, "_WINDOWS", False)
     assert pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
     assert calls[0].get("start_new_session") is True and "creationflags" not in calls[0]
+
+
+# -- a model the user's Grok plan excludes (T18 fix 3) --------------------------------
+
+NOT_INCLUDED = ("Error: Claude Haiku 5.5 is not included in your weekly usage: "
+                "Buy credits or switch to a Grok model to continue.")
+RATED = {"code": -32003, "message": "Rate limited"}
+PLAN_DATA = {"code": -32003, "message": "Rate limited",
+             "data": {"message": "Claude Haiku 5.5 is not included in your weekly usage: Buy credits or "
+                                 "switch to a Grok model to continue.", "failure": "usage_pricing_required"}}
+
+
+def _oneshot(live, **spec):
+    """A fake one-shot `grok -p`, in a HOME of its own: an excluded model is remembered per user."""
+    live.home = live.tmp / "home"
+    live.home.mkdir(exist_ok=True)
+    live.env.update(HOME=str(live.home), USERPROFILE=str(live.home))
+    live.env["FAKE_ACP_ONESHOT"] = json.dumps(spec)
+    live.env["FAKE_ACP_ONESHOT_LOG"] = str(live.tmp / "oneshot.jsonl")
+    return live.tmp / "oneshot.jsonl"
+
+
+def _plan_notes(live):
+    return [s for s in live.sup_inbox(kind="system") if "weekly usage" in s.body]
+
+
+def test_grok_plan_error_in_the_error_data_needs_no_probe(live):
+    log = _oneshot(live, stderr=NOT_INCLUDED)
+    live.script({"prompts": [{"error": PLAN_DATA}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    assert wait_until(lambda: _plan_notes(live), 15)
+    live.wait_status(td, "IDLE")
+    assert not (live.runs / "cooldown-grok").exists()
+    assert not log.exists()                      # the error said it: nothing to probe
+    note = _plan_notes(live)[0].body
+    assert "not included in your weekly usage" in note and "grok-*" in note and "buy credits" in note
+    assert pid_alive(live.state(td).pilot_pid)
+
+
+def test_grok_rate_error_probe_finds_the_plan_exclusion(live):
+    log = _oneshot(live, stderr=NOT_INCLUDED, code=1)
+    live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    assert wait_until(lambda: _plan_notes(live), 15)
+    live.wait_status(td, "IDLE")                 # not RATE_LIMITED: the worker lives on
+    assert not (live.runs / "cooldown-grok").exists()
+    assert NOT_INCLUDED in _plan_notes(live)[0].body       # the CLI's sentence, verbatim
+    assert "grok-*" in _plan_notes(live)[0].body and "buy credits" in _plan_notes(live)[0].body
+    assert pid_alive(live.state(td).pilot_pid) and live.state(td).status == "IDLE"
+    (call,) = read_jsonl(log)
+    assert call["argv"][:3] == ["-p", ".", "-m"] and call["argv"][3] == "gpt-5.5"
+    assert Path(call["cwd"]).resolve() == live.repo.resolve()
+    # the model is remembered as excluded
+    rec = json.loads((live.home / ".fleet" / "harnesses" / "grok.excluded.json").read_text(encoding="utf-8"))
+    assert "gpt-5.5" in rec["models"] and "not included in your" in rec["models"]["gpt-5.5"]["reason"]
+
+
+def test_grok_rate_error_with_real_rate_text_keeps_the_cooldown(live):
+    _oneshot(live, stderr="Error: rate limit exceeded, try again in 20 minutes", code=1)
+    live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    live.wait_status(td, "RATE_LIMITED")
+    until = int((live.runs / "cooldown-grok").read_text(encoding="utf-8").strip())
+    assert abs(until - (time.time() + 600)) < 60
+    assert not _plan_notes(live)
+
+
+def test_grok_rate_error_with_a_probe_that_answers_keeps_the_cooldown(live):
+    _oneshot(live, stdout="OK\n")
+    live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    live.wait_status(td, "RATE_LIMITED")
+    assert (live.runs / "cooldown-grok").exists()
+
+
+def test_grok_rate_error_with_a_probe_timeout_keeps_the_cooldown(live):
+    _oneshot(live, stderr=NOT_INCLUDED, sleep=30)    # would say "not included", too late
+    live.env["FLEET_GROK_PROBE_TIMEOUT"] = "2"
+    live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    live.wait_status(td, "RATE_LIMITED", timeout=30)
+    assert (live.runs / "cooldown-grok").exists()
+
+
+def test_grok_plan_probe_runs_once_per_worker_per_model(live):
+    log = _oneshot(live, stderr=NOT_INCLUDED)
+    live.script({"prompts": [{"error": RATED}, {"error": RATED}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    assert wait_until(lambda: len(_plan_notes(live)) >= 1, 15)
+    live.wait_status(td, "IDLE")
+    live.post("grok-1", "try once more")
+    assert wait_until(lambda: len(_plan_notes(live)) >= 2, 15)
+    assert len(read_jsonl(log)) == 1             # the second error reused the verdict
+    assert not (live.runs / "cooldown-grok").exists()
+
+
+def test_start_refuses_an_excluded_model(live, monkeypatch):
+    _oneshot(live)      # a HOME of its own
+    from fleetlib import inspectors
+    monkeypatch.setenv("HOME", str(live.home))
+    monkeypatch.setenv("USERPROFILE", str(live.home))   # record_excluded writes under it
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    r = live.start("--model", "gpt-5.5", provider="grok")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "ERROR: model 'gpt-5.5'" in r.stderr and "not included in your weekly usage" in r.stderr
+    assert "DISPATCHED" not in r.stdout
