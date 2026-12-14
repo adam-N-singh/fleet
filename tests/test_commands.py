@@ -792,3 +792,14 @@ def test_watching_a_closed_worker_ends(env, bus):
     t.start()
     t.join(5)
     assert not t.is_alive() and len(out) == 1 and "done" in out[0]
+
+
+def test_set_model_refuses_an_excluded_model(env, bus, monkeypatch):
+    td = make_worker(env, bus)
+    snap = {"models": [{"id": "m1", "efforts": []}, {"id": "m2", "efforts": []}], "default_model": "m1",
+            "excluded_models": {"m2": {"date": "2026-12-14", "reason": "M2 is not included in your weekly usage"}}}
+    monkeypatch.setattr("fleetlib.inspectors.inspect", lambda h, **k: snap)
+    bad = commands.set_model(SUP, "codex-1", model="m2")
+    assert "m2" in bad["error"] and "not included in your weekly usage" in bad["error"] and "grok-*" in bad["error"]
+    assert controls(td) == []
+    assert commands.set_model(SUP, "codex-1", model="m1")["queued"]

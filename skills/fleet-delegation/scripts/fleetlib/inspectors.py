@@ -714,6 +714,42 @@ def _write_cache(snap: dict) -> None:
         pass  # a cache that cannot be written only costs a re-inspect
 
 
+# -- models the user's plan excludes: learned live, kept beside the cache --------------
+# <harness>.excluded.json = {"models": {<id>: {"date": "YYYY-MM-DD", "reason": <the CLI's sentence>}}}.
+# A file of its own, not a key of the snapshot cache: the cache expires after
+# 24 h and every refresh rewrites it, while an exclusion is only ever learned
+# from a failed worker and must outlive both. inspect() adds it to the snapshot
+# as `excluded_models` (the key is absent when nothing is excluded).
+
+def _excluded_path(harness: str) -> Path:
+    return paths.harness_cache_dir() / f"{re.sub(r'[^A-Za-z0-9._-]', '_', harness)}.excluded.json"
+
+
+def excluded_models(harness: str) -> dict[str, dict]:
+    data = _read_json(_excluded_path(harness))
+    models = data.get("models") if isinstance(data, dict) else None
+    return {m: dict(v) for m, v in (models or {}).items() if isinstance(v, dict)}
+
+
+def record_excluded(harness: str, model: str, reason: str) -> None:
+    """Remember that the user's plan does not include `model` on `harness`
+    (the first reason and date are kept). Never raises."""
+    if not model:
+        return
+    try:
+        have = excluded_models(harness)
+        if model in have:
+            return
+        have[model] = {"date": _now().strftime("%Y-%m-%d"), "reason": _scrub({"r": reason})["r"]}
+        p = _excluded_path(harness)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"models": have}, indent=2), encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError:
+        pass  # only costs one more failed worker
+
+
 def _scrub(snap: dict) -> dict:
     """Last line of defence: no email-like text in anything we keep."""
     def walk(x: Any) -> Any:
@@ -728,7 +764,15 @@ def _scrub(snap: dict) -> dict:
 
 
 def inspect(harness: str, *, refresh: bool = False, registry: dict | None = None) -> dict:
-    """Snapshot of one harness. Cached 24 h per user; never raises."""
+    """Snapshot of one harness. Cached 24 h per user; never raises. Models the
+    user's plan excludes (learned live, see record_excluded) are added as
+    `excluded_models`; a refresh never drops them."""
+    snap = _inspect(harness, refresh=refresh, registry=registry)
+    ex = excluded_models(harness)
+    return {**snap, "excluded_models": ex} if ex else snap
+
+
+def _inspect(harness: str, *, refresh: bool, registry: dict | None) -> dict:
     try:
         if not refresh:
             cached = _read_cache(harness)
@@ -797,14 +841,18 @@ def format_snapshot(snap: dict) -> str:
     if snap.get("default_effort"):
         default += f" / {snap['default_effort']}"
     lines.append(f"default: {default}")
+    excluded = snap.get("excluded_models") or {}
     if snap["models"]:
         lines.append(f"models ({len(snap['models'])}):")
         for m in snap["models"]:
             eff = ", ".join(m["efforts"]) if m["efforts"] else "no effort levels"
             dflt = f" [default {m['default_effort']}]" if m["default_effort"] else ""
-            lines.append(f"  {m['id']}: {eff}{dflt}")
+            out = " (not in plan)" if m["id"] in excluded else ""
+            lines.append(f"  {m['id']}: {eff}{dflt}{out}")
     else:
         lines.append("models: none")
+    for mid, rec in excluded.items():
+        lines.append(f"not in plan: {mid} (since {rec.get('date', '?')}): {rec.get('reason', '')}")
     for field, label in (("tools", "tools"), ("skills", "skills"), ("mcp_servers", "MCP servers"),
                          ("plugins", "plugins"), ("hooks", "hooks"), ("agents", "agents")):
         n = count_of(snap, field)

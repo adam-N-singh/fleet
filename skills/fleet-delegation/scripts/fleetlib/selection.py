@@ -50,6 +50,12 @@ def resolve(entry: dict, *, task_type: str | None, model: str | None,
 
 def validate(choice: Choice, snapshot: dict | None, *, harness: str) -> list[str]:
     models = (snapshot or {}).get("models") or []
+    gone = ((snapshot or {}).get("excluded_models") or {}).get(choice.model or "")
+    if gone:   # learned from a worker that failed on it (inspectors.record_excluded)
+        return [f"model '{choice.model}' is not in your {harness} plan (found {gone.get('date', '?')}: "
+                f"{gone.get('reason', 'not included in your usage')}). Use a model your plan includes "
+                f"(for example a grok-* model), or buy credits. If the plan has changed, delete it from "
+                f"~/.fleet/harnesses/{harness}.excluded.json"]
     if not models:
         choice.warnings.append(f"no inspect data for {harness}; model/effort not validated")
         return []

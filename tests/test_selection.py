@@ -99,3 +99,17 @@ def test_validate_without_snapshot_warns():
     c2 = Choice("gpt-5.5", "high", "user", "user", [])
     assert validate(c2, snap(), harness="codex") == []
     assert c2.warnings == ["no inspect data for codex; model/effort not validated"]
+
+
+def test_validate_refuses_a_model_the_plan_excludes():
+    s = snap(model("claude-haiku-5-5"), model("grok-4.7"))
+    s["excluded_models"] = {"claude-haiku-5-5": {"date": "2026-12-14", "reason": "Claude Haiku 5.5 is not "
+                                                 "included in your weekly usage: Buy credits or switch."}}
+    errors = validate(Choice("claude-haiku-5-5", "", "user", "user"), s, harness="grok")
+    assert len(errors) == 1
+    assert "claude-haiku-5-5" in errors[0] and "2026-12-14" in errors[0]
+    assert "not included in your weekly usage" in errors[0]        # the reason, quoted
+    assert "grok-*" in errors[0] and "buy credits" in errors[0]    # the fix
+    assert validate(Choice("grok-4.7", "", "user", "user"), s, harness="grok") == []
+    s2 = {"models": [], "excluded_models": s["excluded_models"]}   # even with no model list
+    assert validate(Choice("claude-haiku-5-5", "", "user", "user"), s2, harness="grok")

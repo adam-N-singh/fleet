@@ -285,3 +285,36 @@ def test_cli_inspect_human_output_lists_models_and_efforts(tmp_path, isolated_en
 def test_cli_inspect_requires_a_target(tmp_path, isolated_env):
     r = run_tool("fleet.py", "inspect", env={**isolated_env, **stub_env()}, cwd=tmp_path)
     assert r.returncode != 0
+
+
+# ---- models the user's plan excludes (learned live, T18 fix 3) --------------------------
+
+def test_excluded_model_record_survives_refresh_and_expiry(home, stubs):
+    inspectors.record_excluded("grok", "claude-haiku-5-5", "Claude Haiku 5.5 is not included in your "
+                               "weekly usage: Buy credits.")
+    snap = inspectors.inspect("grok", refresh=True)
+    assert snap["excluded_models"]["claude-haiku-5-5"]["reason"].startswith("Claude Haiku 5.5 is not included")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d", snap["excluded_models"]["claude-haiku-5-5"]["date"])
+    assert len(snap["models"]) == 56
+    # an expired cache is re-inspected: the record stays
+    _cached("grok", 48, models=[])
+    assert "claude-haiku-5-5" in inspectors.inspect("grok")["excluded_models"]
+    # a cached read carries it too, and other harnesses don't
+    assert "claude-haiku-5-5" in inspectors.inspect("grok")["excluded_models"]
+    assert "excluded_models" not in inspectors.inspect("codex", refresh=True)
+
+
+def test_excluded_model_shown_as_not_in_plan(home, stubs):
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    text = inspectors.format_snapshot(inspectors.inspect("grok", refresh=True))
+    line = next(x for x in text.splitlines() if x.startswith("  gpt-5.5:"))
+    assert line.endswith("(not in plan)")
+    assert not next(x for x in text.splitlines() if x.startswith("  grok-4.7:")).endswith("(not in plan)")
+
+
+def test_record_excluded_keeps_the_first_reason_and_ignores_empty(home):
+    inspectors.record_excluded("grok", "m1", "first")
+    inspectors.record_excluded("grok", "m1", "second")
+    inspectors.record_excluded("grok", "", "nothing")
+    assert inspectors.excluded_models("grok") == {"m1": {"date": inspectors._now().strftime("%Y-%m-%d"),
+                                                         "reason": "first"}}
