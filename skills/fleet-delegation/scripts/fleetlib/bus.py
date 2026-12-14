@@ -367,6 +367,9 @@ class Bus:
         _check_name(sender.name)
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
+        if in_reply_to and not valid_id(in_reply_to):
+            # rendered into a one-line message header: only a bus-issued id may go there
+            raise ValueError("in_reply_to must be a message id as the bus issues it")
         recipients, for_user = self._recipients(sender, to, for_user)
         exempt = sender.role == "supervisor" or sender.name in (USER_NAME, SYSTEM_SENDER)
         max_hops = _env_int("FLEET_MAX_HOPS", 6)
