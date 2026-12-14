@@ -27,6 +27,7 @@ from __future__ import annotations
 import itertools
 import os
 import re
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -49,6 +50,13 @@ TEXT_CAP = 2000         # longest turn input copied into a turn_started event
 RATE_RE = re.compile(r"rate.?limit|quota|usage limit|too many requests|\b429\b", re.I)
 AUTH_RE = re.compile(r"authenticat|unauthori[sz]ed|not logged in|log ?in|subscription", re.I)
 
+# Grok reports a model the user's plan excludes as -32003 "Rate limited", with the
+# real cause in error.data.message ("<model> is not included in your weekly usage:
+# Buy credits or switch to a Grok model to continue."); the one-shot CLI prints
+# the same sentence (T18 fix 3).
+NOT_INCLUDED_RE = re.compile(r"not included in your", re.I)
+PROBE_TIMEOUT = 30.0    # the one-shot probe; FLEET_GROK_PROBE_TIMEOUT overrides it
+
 INITIALIZE = {"protocolVersion": 1,
               "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
               "clientInfo": {"name": "fleet", "version": CLIENT_VERSION}}
@@ -59,15 +67,47 @@ USAGE_KEYS = {"input_tokens": "inputTokens", "output_tokens": "outputTokens",
               "total_tokens": "totalTokens"}
 
 
-def classify(message: str | None) -> str:
-    """A JSON-RPC error message -> error kind: rate | auth | other. Rate wins
-    when both match ("usage limit of your subscription")."""
+def plan_detail(data: Any) -> str | None:
+    """The sentence of a JSON-RPC error's `data` that says the plan excludes
+    the model, else None."""
+    text = data.get("message") if isinstance(data, dict) else data
+    return text.strip() if isinstance(text, str) and NOT_INCLUDED_RE.search(text) else None
+
+
+def classify(message: str | None, data: Any = None) -> str:
+    """A JSON-RPC error (message, and its `data` when it has one) -> error
+    kind: plan | rate | auth | other. A model the plan excludes is plan, though
+    Grok's own message calls it "Rate limited". Rate wins over auth when both
+    match ("usage limit of your subscription")."""
     text = message or ""
+    if plan_detail(data) or NOT_INCLUDED_RE.search(text):
+        return "plan"
     if RATE_RE.search(text):
         return "rate"
     if AUTH_RE.search(text):
         return "auth"
     return "other"
+
+
+def probe_plan_exclusion(model: str, cwd: str | None) -> str | None:
+    """One-shot `grok -p "." -m <model>` (30 s; the same CLI resolution as the
+    driver): the CLI line that says the plan excludes `model`, or None for
+    anything else (a timeout, a real rate limit, an answer). Grok rejects an
+    excluded model before running any model, so this costs no quota then."""
+    try:
+        timeout = float(os.environ.get("FLEET_GROK_PROBE_TIMEOUT") or PROBE_TIMEOUT)
+    except ValueError:
+        timeout = PROBE_TIMEOUT
+    try:
+        r = subprocess.run(cli_argv("grok") + ["-p", ".", "-m", model], cwd=cwd or None, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=timeout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    for stream in (r.stderr, r.stdout):
+        for line in stream.decode("utf-8", "replace").splitlines():
+            if NOT_INCLUDED_RE.search(line):
+                return line.strip()
+    return None
 
 
 def _usage(u: Any) -> dict[str, int]:
@@ -167,7 +207,7 @@ class GrokDriver(ProcessDriver):
             failed = self._apply(model, effort)
             if failed:
                 what, e = failed
-                raise DriverError(f"grok could not {what}", kind=classify(e.message), code=e.code)
+                raise DriverError(f"grok could not {what}", kind=classify(e.message, e.data), code=e.code)
             with self._lock:
                 self._check_idle()
                 tid = f"turn-{uuid.uuid4().hex[:12]}"
@@ -271,7 +311,7 @@ class GrokDriver(ProcessDriver):
             res = peer.request(method, self._session_params(), timeout=RPC_TIMEOUT)
         except RpcError as e:
             self._teardown()
-            kind = classify(e.message)
+            kind = classify(e.message, e.data)
             if self.spec.resume and e.code == SESSION_HELD:
                 raise DriverError(f"grok {method} failed: another client holds session {self.spec.resume} "
                                   f"({e.message})", code=e.code) from e
@@ -289,7 +329,7 @@ class GrokDriver(ProcessDriver):
         if failed:
             self._teardown()
             what_failed, e = failed
-            raise DriverError(f"grok could not {what_failed}", kind=classify(e.message), code=e.code)
+            raise DriverError(f"grok could not {what_failed}", kind=classify(e.message, e.data), code=e.code)
 
     def _session_params(self) -> dict:
         s = self.spec
@@ -315,7 +355,7 @@ class GrokDriver(ProcessDriver):
                 res = self._peer.request("session/set_config_option", {
                     "sessionId": self._session_id, "configId": config_id, "value": value}, timeout=CONFIG_TIMEOUT)
             except RpcError as e:
-                return f"set {config_id} to {value}: {e.message}", e
+                return f"set {config_id} to {value}: {plan_detail(e.data) or e.message}", e
             with self._lock:
                 if config_id == "model":
                     self._model = value
@@ -574,7 +614,9 @@ class GrokDriver(ProcessDriver):
             return   # the agent is gone: _on_death (or close) reports it
         del self._outstanding[key]
         if err is not None:
-            self._emit("error", err.message, kind=classify(err.message), code=err.code, message=err.message,
+            kind = classify(err.message, err.data)
+            msg = (plan_detail(err.data) if kind == "plan" else None) or err.message
+            self._emit("error", msg, kind=kind, code=err.code, message=msg, raw=err.message,
                        turn_id=self._turn, user=False, prompt_id=p.gid)
         else:
             res = res if isinstance(res, dict) else {}

@@ -27,7 +27,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-ERROR_KINDS = ("rate", "auth", "other")
+# plan: the user's plan does not include the model (not a rate limit: no cooldown)
+ERROR_KINDS = ("rate", "auth", "plan", "other")
 WORKER_VARS = ("FLEET_ROLE", "FLEET_AGENT", "FLEET_SUPERVISOR", "FLEET_BUS")
 
 

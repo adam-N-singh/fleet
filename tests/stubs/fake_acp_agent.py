@@ -57,6 +57,9 @@ Other env:
                               every notification (the same plus "notification": true) and
                               every answer to a server request ({response, result, error})
                               as one JSON line
+  FAKE_ACP_ONESHOT=<json>     `grok -p <text> -m <model>` (the one-shot CLI) prints {"stdout", "stderr"}
+                              (default nothing), sleeps {"sleep"} seconds first and exits {"code"} (0)
+  FAKE_ACP_ONESHOT_LOG=<file> appends {argv, cwd} per one-shot run
   FAKE_ACP_ENV_LOG=<file>     appends {argv, names, fleet} per `agent` invocation: the env
                               var names and the FLEET_* values
 """
@@ -413,6 +416,15 @@ class Agent:
 def main(argv):
     if "--version" in argv:
         print("grok 2.0.15")
+    elif "-p" in argv:   # the one-shot CLI: the pilot's plan probe
+        log = os.environ.get("FAKE_ACP_ONESHOT_LOG")
+        if log:
+            append_json(log, {"argv": argv, "cwd": os.getcwd()})
+        spec = json.loads(os.environ.get("FAKE_ACP_ONESHOT") or "{}")
+        time.sleep(spec.get("sleep", 0))
+        sys.stdout.write(spec.get("stdout", ""))
+        sys.stderr.write(spec.get("stderr", ""))
+        return spec.get("code", 0)
     elif argv and argv[0] in ("inspect", "models", "whoami", "usage"):
         sys.stdout.buffer.write((FIX / f"{argv[0]}.txt").read_bytes())
     elif argv and argv[0] == "agent" and "stdio" in argv:

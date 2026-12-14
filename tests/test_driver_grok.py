@@ -449,3 +449,29 @@ def test_grok_close_is_idempotent_and_ends_the_process(grok):
     assert [r["params"] for r in grok.requests("session/close")] == [{"sessionId": FIX_SESSION}]
     assert not d.alive and not d.running
     d.close()
+
+
+# ---- a model the plan excludes (T18 fix 3) -------------------------------------
+
+NOT_INCLUDED = ("Claude Haiku 5.5 is not included in your weekly usage: "
+                "Buy credits or switch to a Grok model to continue.")
+PLAN_ERROR = {"code": -32003, "message": "Rate limited",
+              "data": {"message": NOT_INCLUDED, "failure": "usage_pricing_required"}}
+
+
+def test_classify_plan_from_error_data():
+    assert grok_mod.classify("Rate limited") == "rate"
+    assert grok_mod.classify("Rate limited", {"message": NOT_INCLUDED}) == "plan"
+    assert grok_mod.classify("Rate limited", {"message": "Slow down"}) == "rate"
+    assert grok_mod.classify("Rate limited", None) == "rate"
+    assert grok_mod.classify(NOT_INCLUDED) == "plan"
+
+
+def test_grok_prompt_error_data_makes_it_a_plan_error(grok):
+    d, ev = grok.make({"prompts": [{"error": PLAN_ERROR}]})
+    d.open()
+    d.start_turn("hello")
+    _, err = ev.wait("error")
+    assert err["data"]["kind"] == "plan" and err["data"]["code"] == -32003
+    assert err["data"]["message"] == NOT_INCLUDED and err["text"] == NOT_INCLUDED
+    assert err["data"]["raw"] == "Rate limited"
