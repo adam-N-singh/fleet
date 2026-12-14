@@ -105,6 +105,11 @@ def cmd_start(args):
 
 
 def cmd_pilot(args):
+    # `start` launches the pilot with pilot_env, which carries no worker identity;
+    # a worker's own shell must not reopen a task dir (that starts a turn).
+    if os.environ.get("FLEET_ROLE") == "worker":
+        print("ERROR: workers can't start workers", file=sys.stderr)
+        return 2
     from fleetlib.pilot import run_pilot
     return run_pilot(Path(args.task_dir))
 

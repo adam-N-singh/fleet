@@ -259,6 +259,22 @@ def test_worker_identity_cannot_start(live):
     assert live.bus.agents() == {}
 
 
+def test_worker_identity_cannot_run_pilot(tmp_path):
+    """A worker's shell must not reopen an existing task dir: that would start
+    a turn, i.e. a worker starting a worker."""
+    td = tmp_path / ".fleet-runs" / "t1"
+    td.mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("CLAUDE", "FLEET_"))}
+    env.update(FLEET_ROLE="worker", FLEET_AGENT="codex-1", FLEET_SUPERVISOR=SUP,
+               FLEET_BUS=str(tmp_path / "bus"))
+    r = subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), "pilot", "--task-dir", str(td)],
+                       capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60)
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert "ERROR: workers can't start workers" in r.stderr
+    assert sorted(p.name for p in td.iterdir()) == []         # nothing was opened or written
+    assert not (tmp_path / "bus").exists()
+
+
 # -- turns and messages --------------------------------------------------------
 
 def test_turn_completion_messages_supervisor_and_goes_idle(live):
