@@ -103,3 +103,28 @@ reads (see `shrink()` in the probe). Grok fixtures also drop machine identifiers
 - **The user's environment leaks in.** Every worker session loads the user's Claude MCP servers and Claude plugin servers, Cursor-connected servers, and the user's global hooks (they run on every worker turn). Project `.mcp.json` and `.cursor/mcp.json` servers did not load in the probe's temp repo, which was untrusted.
 - **Errors.** No rate, auth or subscription failure happened during recording, so their texts are not recorded. Task 10's classifier stays text-based (stub fixtures), and Task 18 notes any real ones.
 - **Not used:** `_x.ai/settings/update` advertises a `pending_steer_enabled` setting (null here). It may later allow true mid-turn steering, but fleet does not rely on it.
+
+## End-to-end (Task 18, 2026-12-14)
+
+Versions: Windows 11; fleet 0.8.0; codex-cli 0.165.0 (npm), Codex app-server daemon 0.165.0 → 0.177.4 (auto-update mid-run), ChatGPT Plus; grok 2.0.15 logged in through cursor.com Premium; Claude Code 2.1.345 supervisor.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Codex start with explicit model + effort | PASS | DISPATCHED model_source/effort_source `user`, MODE shared |
+| Worker → supervisor push | PASS | PostToolUse hook delivered the worker's status after the next tool call |
+| Codex mid-turn steer | PASS | `delivered … (steer)`; docstrings applied in the same turn |
+| Codex thread visibility | PARTIAL | joinable live in `codex agents`. The Codex desktop app lists fleet threads under Recents (Codex's own titles, not under a project), shows their history, and continued a finished worker's thread when the user typed there; it runs its own private app-server (separate process from the daemon), so it cannot join a running worker |
+| Codex daemon restart | FAIL → fixed | auto-update restarted the daemon; the pilot's proxy stayed alive with a dead upstream; inbound turns unseen, turn/start timed out. Fixed (746d3a1, 0ca17df): liveness probe (`thread/loaded/list`), reconnect + `thread/resume`; live re-test: detected after 36 s, reconnected 2 s later, next message answered |
+| Codex user takeover | PASS | `user_turn` at once; supervisor message held 300 s, then delivered |
+| Worker shell identity (I2.1) | PASS | worker shell printed `ROLE=worker AGENT=codex-3 SUP=claude-707a` (nested `shell_environment_policy.set` works) |
+| Daemon log location (M9) | PASS | `~/.fleet/logs/codex-daemon.log` |
+| Grok on a plan-excluded model | FAIL → fixed | live error `-32003 "Rate limited"` with `data.message` "<model> is not included in your weekly usage…"; fleet set a provider-wide 900 s cooldown. Fixed (307071e..8a74711 + round 1): kind `plan`, no cooldown, sentence quoted, model remembered and refused |
+| Grok non-xAI model | PASS (composer-2.5) | Claude/GPT/GLM/Kimi need credits on this plan |
+| Grok `fleet_set` model switch | PASS | applied from the next turn |
+| Grok mid-turn steer | PASS | queued prompt, same driver turn |
+| Grok live join / takeover | NOT AVAILABLE | `--leader` ignored under Grok's background service; not in `grok dashboard`; `grok --resume` refuses while fleet holds the session |
+| Grok `fleet_handoff` | PASS | pilot exited, session released; `grok --resume <id>` opened it with history |
+| Cross-worker `fleet_ask` | PASS | codex-4 → grok-2 answered correctly; bus hops 0 → 1, `in_reply_to` set |
+| Broadcast to idle workers | PASS | held (`why: idle`) until `fleet_release`, per worker |
+
+Neither worker's sandbox could run `py` on this machine; the supervisor verified every result with `py -3 test_calc.py`.

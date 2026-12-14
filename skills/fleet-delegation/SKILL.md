@@ -203,18 +203,28 @@ one? Wait, or take the task back and treat partial changes as untrusted.
 A provider whose registry entry has `"live": true` (codex and grok; `/fleet-init`
 writes it) runs as a **live session** instead of a one-shot command: a small
 detached pilot process keeps the vendor session open, so you can message it
-mid-task, wake it after it finishes, and the user can watch and join it in the
-vendor's own app. `fleet-dispatch.sh` and the `fleet_start` MCP tool both start
+mid-task, wake it after it finishes, and the user can watch it (and, for Codex,
+join it) outside Claude Code. `fleet-dispatch.sh` and the `fleet_start` MCP tool both start
 one; set `"live": false` to keep a provider one-shot. An entry with no `live`
 field is one-shot too: a registry written before 0.8 has none, so if the user
 expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
 `/fleet-init` or add `"live": true` to the codex or grok entry.
 
-- **Visible and joinable.** Sessions are meant to appear in the vendor app
-  (Codex app; `grok dashboard`). The `DISPATCHED` block says which `MODE` is
-  active: `shared` (visible in the vendor app) or `private` (a fallback; still
-  saved in the vendor's history and resumable, and `fleet-run.cmd watch <name>`
-  shows the worker's live activity, not its inbox). Never tell the user a session is visible when the block says `private`.
+- **Visible and joinable.** Pass on the `WATCH` line as it is. The user joins a
+  running Codex worker in `codex agents`: typing there gives you a `user`
+  message while your own messages are held. The Codex desktop app lists the
+  thread under Recents but cannot join it live (anything typed there while the
+  worker runs is invisible to fleet); once the worker is finished or handed
+  off, the user can carry on there. Grok
+  2.0.15 sessions cannot be joined while fleet runs them (not in `grok
+  dashboard`; `grok --resume` refuses); the user joins after `fleet_handoff`,
+  with `grok --resume <id>` from the worker's folder. Never send the user to
+  `grok dashboard` to reach a fleet worker: its input box starts a new agent.
+  The `DISPATCHED` block says which `MODE` is active: `shared` or `private` (a
+  fallback; still saved in the vendor's history and resumable, and
+  `fleet-run.cmd watch <name>` shows the worker's live activity, not its
+  inbox). Never tell the user a session is visible when the block says
+  `private`.
 - **Names and states.** Workers are named `<provider>-<n>` (`codex-1`).
   States: STARTING, RUNNING, IDLE (turn ended, session open), USER_ACTIVE
   (the user is in it), DONE, HANDED_OFF, and the failure states from

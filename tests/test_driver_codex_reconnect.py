@@ -147,7 +147,8 @@ def _back(e):
 def test_shared_watch_hint_does_not_claim_the_desktop_app(rc):
     d, _ = rc.make()
     res = d.open()
-    assert res.watch_hint == f"visible in `codex agents` (thread {FIX_THREAD}); the Codex desktop app does not list it"
+    assert res.watch_hint == (f"join live in `codex agents` (thread {FIX_THREAD}); "
+                              "the Codex desktop app lists it under Recents but can't join it live; continue there once the worker ends")
 
 
 # ---- a dead upstream behind a live proxy ----------------------------------------------

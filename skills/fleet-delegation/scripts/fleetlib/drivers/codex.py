@@ -171,7 +171,8 @@ class CodexDriver(ProcessDriver):
             self._opened = True
             self._start_workers()
             if mode == "shared":
-                hint = f"visible in `codex agents` (thread {tid}); the Codex desktop app does not list it"
+                hint = (f"join live in `codex agents` (thread {tid}); the Codex desktop app lists it "
+                        "under Recents but can't join it live; continue there once the worker ends")
             else:
                 hint = f"fleet-run.cmd watch {self.spec.name}; afterwards: codex resume {tid}"
             self._emit("session", f"codex thread {tid} ({mode})", session_id=tid, mode=mode, watch=hint,

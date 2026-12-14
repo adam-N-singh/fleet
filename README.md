@@ -269,8 +269,11 @@ the vendor session stays in its history.
 
 | Harness | Shared mode (default) | Private mode (fallback) |
 |---|---|---|
-| Codex | The pilot connects to the Codex app-server daemon, so the thread appears in the Codex app and `codex agents`; turns you type there are seen by the pilot. | A private `codex app-server`; not in the app, but saved in Codex's history (`codex resume <id>`). |
-| Grok Build | The session runs on Grok's leader (`grok agent --leader stdio`) and is meant to show in `grok dashboard`. Whether your own typing there reaches the supervisor is **not yet confirmed** (see the live-verified note below). | A private `grok agent --no-leader stdio`; saved in Grok's history (`grok -r <id>`). |
+| Codex | The pilot connects to the Codex app-server daemon, so you can join the thread live in `codex agents`, and turns you type there are seen by the pilot. The Codex desktop app lists it too, under Recents (with Codex's own short title, not under a project), but the app runs its own private Codex server, so it can't join a running worker: anything typed there while the worker runs is a separate run that fleet never sees. Once the worker has finished or been handed off, you can carry on in the desktop app like any other thread. If the daemon restarts (a Codex auto-update does this), the pilot notices within about a minute, reconnects and resumes the thread. A turn of the worker's that was running at that moment is ended as failed. | A private `codex app-server`; not joinable live, but saved in Codex's history (`codex resume <id>`). |
+| Grok Build | Fleet asks for Grok's leader (`grok agent --leader stdio`), but Grok 2.0.15 ignores `--leader` while its background service runs, so fleet's own Grok process holds the session. It is **not** listed in `grok dashboard`, and `grok --resume <id>` refuses while fleet runs it ("open in another Grok window"; you can fork it there instead). To join, have Claude hand it off (`fleet_handoff`), then run `grok --resume <id>` from the worker's folder, as the `WATCH` line says. | A private `grok agent --no-leader stdio`; saved in Grok's history (`grok -r <id>`). |
+
+In `grok dashboard`, the input box at the bottom starts a **new** agent in the
+dashboard's own folder; it does not reach a fleet worker.
 
 The `MODE` and `WATCH` lines say which one is active; fleet never claims
 visibility that is not there. `FLEET_CODEX_MODE=private` /
@@ -290,12 +293,14 @@ name `fleet_who` shows, e.g. `claude-ab12`).
 
 ### Taking a session over
 
-Open it in the vendor app and type. The pilot sees you active, holds the
-supervisor's messages to that worker (**you outrank Claude inside a worker**) and
-tells the supervisor; it resumes after `FLEET_USER_QUIET` (5 min) of silence, or
-as soon as you tell Claude to. To take a worker over for good, ask Claude to
-hand it off (`fleet_handoff`): fleet stops injecting, the task is ledgered as
-`handed-off`, and from then on it is your session.
+**Codex:** open the thread in `codex agents` and type. The pilot sees you
+active, holds the supervisor's messages to that worker (**you outrank Claude
+inside a worker**) and tells the supervisor; it resumes after
+`FLEET_USER_QUIET` (5 min) of silence, or as soon as you tell Claude to.
+**Grok:** live takeover is not possible on Grok 2.0.15 (see above); hand the
+worker off first. To take a worker over for good, ask Claude to hand it off
+(`fleet_handoff`): fleet stops injecting and closes its connection, the task is
+ledgered as `handed-off`, and from then on it is your session.
 
 ### Messaging
 
@@ -330,7 +335,8 @@ gets only the four worker tools. Workers launch without `CLAUDE*` (except
 `CLAUDE_CONFIG_DIR`) or `ORCA_*` variables and with `FLEET_ROLE=worker`; each
 Codex thread also sets `FLEET_ROLE=worker` (and its own name, supervisor and
 bus) for the shell commands the worker runs, since in shared mode those run
-under the Codex daemon's environment. With `FLEET_ROLE=worker` the fleet CLI
+under the Codex daemon's environment (live-verified on Codex 0.177.4: the
+worker's shell saw `FLEET_ROLE=worker` and its own `FLEET_AGENT`). With `FLEET_ROLE=worker` the fleet CLI
 acts only as that worker and `fleet-dispatch.sh` refuses to run, so a worker's
 shell can't start, stop or steer workers either.
 
@@ -360,10 +366,40 @@ damages the repo today. Permissions are unchanged from one-shot mode: Codex
 exactly as `--always-approve` does, nothing broader. Approval requests are not
 forwarded to you.
 
-> **Live workers: live-verified status.** *PLACEHOLDER, to be filled in with the
-> results of the real-CLI run (Codex and Grok end to end, including visibility
-> in the vendor apps and whether Grok relays turns you type). Until then treat
-> live mode as stub- and protocol-tested only.*
+> **Live workers: live-verified status (2026-12-14, Windows 11, fleet 0.8.0).**
+>
+> - **Codex** (codex-cli 0.165.0; app-server daemon 0.165.0, then 0.177.4
+>   after an auto-update mid-run; ChatGPT Plus; gpt-6.1-sol, effort low). Pass:
+>   - start with an explicit model and effort;
+>   - the worker's messages appear in the Claude session after its next tool
+>     call;
+>   - a mid-turn steer is applied in the same turn;
+>   - the thread can be joined live in `codex agents`; the Codex desktop app
+>     lists it under Recents, and a finished worker's thread can be continued
+>     there, but the app can't join a running worker;
+>   - a turn you type in `codex agents` is seen at once, and the supervisor's messages are
+>     held, then delivered after 5 min of quiet;
+>   - the worker's shell runs with `FLEET_ROLE=worker`;
+>   - a daemon restart is caught by a liveness probe and the worker reconnects:
+>     in the test, it was noticed after 36 s and reconnected 2 s later.
+> - **Grok Build** (grok 2.0.15, logged in through cursor.com Premium;
+>   composer-2.5). Pass:
+>   - start;
+>   - switching the model with `fleet_set`;
+>   - the worker's messages reach the supervisor;
+>   - a mid-turn steer (Grok queues it, and it runs in the same driver turn);
+>   - `fleet_handoff`, after which `grok --resume <id>` opens the session with
+>     its history.
+>
+>   **Not available:** live join and takeover (see the table above).
+>   **Non-xAI models:** on this plan only Cursor's composer-2.5 ran. Claude,
+>   GPT, GLM and Kimi models were "not included in your weekly usage" without
+>   credits. Fleet reports that as a plan error with no cooldown.
+> - **Across workers:** a Codex worker's `fleet_ask` to a Grok worker came back
+>   correct within seconds. A broadcast to idle workers is
+>   held until `fleet_release`.
+> - Neither worker's sandbox could run `py` on this machine, so the supervisor
+>   verified every result.
 
 ## Configuration
 

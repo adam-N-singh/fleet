@@ -203,7 +203,7 @@ def test_start_prints_dispatched_block_with_sources(live):
     assert field(out, "EFFORT") == "high (source: registry:effort_by_task_type)"
     assert field(out, "SESSION") == FIX_THREAD
     assert field(out, "MODE") == "shared"
-    assert "`codex agents`" in field(out, "WATCH") and "desktop app does not list it" in field(out, "WATCH")
+    assert "`codex agents`" in field(out, "WATCH") and "lists it under Recents" in field(out, "WATCH")
     assert field(out, "LOG") == str(td / "events.jsonl")
     assert field(out, "CHECK") == f"bash {SCRIPTS / 'fleet-status.sh'} {tid}"
     assert r.stderr == ""
