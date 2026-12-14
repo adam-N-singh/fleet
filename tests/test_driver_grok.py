@@ -106,7 +106,7 @@ def test_grok_open_shared_and_first_turn_completes(grok, capfd):
     d, ev = grok.make({"prompts": [{"final": "ALL DONE"}]})
     res = d.open()
     assert res.mode == "shared" and res.session_id == FIX_SESSION
-    assert res.watch_hint == f"visible in grok dashboard (session {FIX_SESSION})"
+    assert res.watch_hint == f"join after fleet_handoff: grok --resume {FIX_SESSION} (from {grok.repo})"
     assert d.alive and not d.running
     tid = d.start_turn("Call the echo_env tool.")
     assert d.running
@@ -475,3 +475,15 @@ def test_grok_prompt_error_data_makes_it_a_plan_error(grok):
     assert err["data"]["kind"] == "plan" and err["data"]["code"] == -32003
     assert err["data"]["message"] == NOT_INCLUDED and err["text"] == NOT_INCLUDED
     assert err["data"]["raw"] == "Rate limited"
+
+
+def test_probe_timeout_holds_when_a_grandchild_holds_the_pipes(monkeypatch, tmp_path):
+    import json as _json, sys as _sys, time as _time
+    stub = Path(__file__).resolve().parent / "stubs" / "fake_acp_agent.py"
+    monkeypatch.setenv("FLEET_CLI_GROK", _json.dumps([_sys.executable, str(stub)]))
+    monkeypatch.setenv("FLEET_GROK_PROBE_TIMEOUT", "1.5")
+    monkeypatch.setenv("FAKE_ACP_ONESHOT", _json.dumps({"grandchild": 12, "sleep": 12,
+                                                        "stderr": "x is not included in your usage\n"}))
+    t0 = _time.monotonic()
+    assert grok_mod.probe_plan_exclusion("some-model", str(tmp_path)) is None
+    assert _time.monotonic() - t0 < 8     # bounded by the timeout, not by the grandchild's 12 s

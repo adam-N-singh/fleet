@@ -58,7 +58,7 @@ Other env:
                               every answer to a server request ({response, result, error})
                               as one JSON line
   FAKE_ACP_ONESHOT=<json>     `grok -p <text> -m <model>` (the one-shot CLI) prints {"stdout", "stderr"}
-                              (default nothing), sleeps {"sleep"} seconds first and exits {"code"} (0)
+                              (default nothing), spawns a {"grandchild"} sleeper holding its stdout, sleeps {"sleep"} seconds first and exits {"code"} (0)
   FAKE_ACP_ONESHOT_LOG=<file> appends {argv, cwd} per one-shot run
   FAKE_ACP_ENV_LOG=<file>     appends {argv, names, fleet} per `agent` invocation: the env
                               var names and the FLEET_* values
@@ -67,6 +67,7 @@ import copy
 import itertools
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -421,6 +422,8 @@ def main(argv):
         if log:
             append_json(log, {"argv": argv, "cwd": os.getcwd()})
         spec = json.loads(os.environ.get("FAKE_ACP_ONESHOT") or "{}")
+        if spec.get("grandchild"):   # a child that inherits stdout/stderr and outlives the CLI's kill
+            subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({spec['grandchild']})"])
         time.sleep(spec.get("sleep", 0))
         sys.stdout.write(spec.get("stdout", ""))
         sys.stderr.write(spec.get("stderr", ""))

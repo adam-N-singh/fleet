@@ -1,7 +1,8 @@
 """Grok Build live driver: one Grok session driven over ACP (JSON-RPC on stdio).
 
 Shared mode (the default): `grok agent --leader stdio`, so the session lives on
-the Grok leader and shows up in `grok dashboard`. If the leader can't be used
+the Grok leader. On grok 2.0.15 that session is not listed in `grok dashboard` and
+can't be joined live: `grok --resume <id>` works only after fleet_handoff. If the leader can't be used
 (the spawn, `initialize` or `session/new|resume` fails), or
 FLEET_GROK_MODE=private, a private `grok agent --no-leader stdio` runs the
 session instead.
@@ -28,13 +29,14 @@ import itertools
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 from ..inspectors import CLIENT_VERSION
-from ..jsonrpc import PEER_CLOSED, RpcError, spawn_peer
+from ..jsonrpc import PEER_CLOSED, RpcError, kill_tree, spawn_peer
 from ..paths import cli_argv
 from .base import DriverError, OpenResult, WorkerSpec, worker_env
 from .process import ProcessDriver
@@ -98,15 +100,28 @@ def probe_plan_exclusion(model: str, cwd: str | None) -> str | None:
         timeout = float(os.environ.get("FLEET_GROK_PROBE_TIMEOUT") or PROBE_TIMEOUT)
     except ValueError:
         timeout = PROBE_TIMEOUT
-    try:
-        r = subprocess.run(cli_argv("grok") + ["-p", ".", "-m", model], cwd=cwd or None, capture_output=True,
-                           stdin=subprocess.DEVNULL, timeout=timeout)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    for stream in (r.stderr, r.stdout):
-        for line in stream.decode("utf-8", "replace").splitlines():
-            if NOT_INCLUDED_RE.search(line):
-                return line.strip()
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0   # the pilot is detached: no console window
+    # Output goes to files, not pipes: a grandchild (an npm .CMD shim's node, an
+    # MCP server) that inherits a pipe would keep a read blocked after the kill.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        try:
+            proc = subprocess.Popen(cli_argv("grok") + ["-p", ".", "-m", model], cwd=cwd or None,
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=err, creationflags=flags)
+        except (OSError, ValueError):
+            return None
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            kill_tree(proc)
+        text = []
+        for f in (err, out):
+            f.seek(0)
+            text.append(f.read().decode("utf-8", "replace"))
+    for line in "\n".join(text).splitlines():
+        if NOT_INCLUDED_RE.search(line):
+            return line.strip()
     return None
 
 
@@ -193,7 +208,7 @@ class GrokDriver(ProcessDriver):
             self._opened = True
             self._start_workers()
             if mode == "shared":
-                hint = f"visible in grok dashboard (session {sid})"
+                hint = f"join after fleet_handoff: grok --resume {sid} (from {self.spec.cwd})"
             else:
                 hint = f"fleet-run.cmd watch {self.spec.name}; afterwards: grok -r {sid}"
             self._emit("session", f"grok session {sid} ({mode})", session_id=sid, mode=mode, watch=hint,
