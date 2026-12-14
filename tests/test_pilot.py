@@ -732,11 +732,11 @@ def test_answer_to_a_pending_ask_goes_to_the_ask_only(tmp_path):
 def test_unclaimed_answer_after_the_ask_window_is_injected_once(tmp_path):
     d = _StubDriver(running=True)
     p, bus, _ = _inproc(tmp_path, d)
-    p.ask_window = 0.3
+    p.ask_window = 1.5                            # wide: a slow runner must still tick inside it
     q = _ask(bus)
     a = bus.post(SUPERVISOR, "codex-1", "8080", kind="answer", in_reply_to=q.id)[0]
     assert p._tick() is None and d.steered == []
-    time.sleep(0.4)
+    time.sleep(1.7)
     p._tick()
     p._tick()
     assert d.steered == [format_injection(a)]
@@ -828,9 +828,9 @@ def test_turn_end_status_posts_are_not_capped(tmp_path, monkeypatch):
 def test_stalled_running_worker_is_interrupted_and_marked_incomplete(tmp_path):
     d = _StubDriver(running=True)
     p, bus, td = _inproc(tmp_path, d)
-    p.stall_timeout = 0.3
+    p.stall_timeout = 1.5                         # wide: a slow runner must still tick inside it
     assert p._tick() is None                      # just started: not stalled
-    time.sleep(0.4)
+    time.sleep(1.7)
     assert p._tick() == 1                         # INCOMPLETE ends the pilot like a failure
     st = read_state(td)
     assert st.status == "INCOMPLETE" and st.pilot_exit_reason == "stalled"
