@@ -131,8 +131,10 @@ without touching pilots, MCP tools or hooks.
 - Model/effort: user's words → registry defaults → CLI default; validated
   before launch; changeable mid-session; Claude announces the choice in one
   line before starting.
-- Grok Build's non-xAI models (Gemini, GPT, Muse, Claude, ...) are selectable;
-  the model list always comes from the harness, never a hardcoded list.
+- Grok Build's non-xAI models (Gemini, GPT, Muse, Claude, ...) are selectable,
+  but the user's plan decides which of them run (an excluded one fails with
+  "not included in your ... usage"; fleet remembers it and refuses it); the
+  model list always comes from the harness, never a hardcoded list.
 - Fit check compares **harness+model pairs**, includes Claude itself, and is a
   recommendation the user decides on. If the user named a harness, Claude may
   raise a better fit once, then follows the user. Cost breaks ties. Thin

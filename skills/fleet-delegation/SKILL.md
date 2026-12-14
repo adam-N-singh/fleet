@@ -301,8 +301,11 @@ Both are validated against the harness's real capabilities
 not support is an error that lists the valid ones (Grok: unlisted model ids are
 warned about, not refused, since Grok accepts them). **The model list always
 comes from the harness, never from your memory; never invent ids.** Grok Build
-also offers non-xAI models (Gemini, GPT, Claude and others); they are
-selectable. State the choice in one line before starting, e.g. "codex-1:
+also lists non-xAI models (Gemini, GPT, Claude and others), but **the user's
+plan decides which of them run**: one the plan excludes fails with "not included
+in your ... usage" (shown as `(not in plan)` in `fleet inspect` once a worker
+has hit it, and then refused by `fleet_start` / `fleet_set`); use a model the
+plan includes (a grok-* model) or buy credits. State the choice in one line before starting, e.g. "codex-1:
 gpt-5.x, effort high (registry default for review)". The `DISPATCHED` block
 prints the resolved values and where each came from.
 
