@@ -576,6 +576,7 @@ class Pilot:
         self.error_noted = False    # ... and the supervisor was told about it
         self.error_fresh = False    # ... and it arrived this tick (its turn_completed may be right behind)
         self.plan_verdicts: dict[str, str | None] = {}   # model -> the CLI's "not included" line, or None
+        self.brief_turn: str | None = None   # the turn id the brief started
         self.died: str | None = None
 
     # -- events and messages ----------------------------------------------------------
@@ -680,13 +681,13 @@ class Pilot:
         st.session_id, st.mode, st.watch = res.session_id, res.mode, res.watch_hint
         self._save()
         try:
-            st.turn_id = self.driver.start_turn(spec.brief_text)
+            st.turn_id = self.brief_turn = self.driver.start_turn(spec.brief_text)
         except DriverError as e:
             kind, message = self._diagnose(e.kind, str(e))
             if kind != "plan":
                 return self._fail(kind, message)
             # the session is open: the worker waits for a model its plan includes
-            self._report_error(kind, message)
+            self._report_error(kind, message, brief=True)
             st.status, st.turn_id, st.last_activity = "IDLE", None, time.time()
         else:
             st.status, st.last_activity, self.last_event = "RUNNING", time.time(), time.monotonic()
@@ -851,14 +852,20 @@ class Pilot:
             inspectors.record_excluded(st.adapter, named, message)
         return kind, message
 
-    def _report_error(self, kind: str, message: str) -> None:
+    def _report_error(self, kind: str, message: str, *, brief: bool | None = None) -> None:
         """One system message for an error inside a turn that went on (or
         still completed); the worker keeps running. A rate error still sets
-        the provider's cooldown: that signal must not be lost."""
+        the provider's cooldown: that signal must not be lost. A plan error
+        used up the text of its turn (`brief`: the brief's turn; by default,
+        whether the current turn is), so the supervisor must send it again
+        once fleet_set has switched the model."""
         self.error_noted = True
         if kind == "plan":
-            self._system(f"{self.name}: {message} — {PLAN_ADVICE}. The worker is still alive: "
-                         "fleet_set can switch its model.")
+            if brief is None:
+                brief = self.st.turn_id is not None and self.st.turn_id == self.brief_turn
+            text = "the brief" if brief else "the message that started that turn"
+            self._system(f"{self.name}: {message} — {PLAN_ADVICE}. The worker is still alive: fleet_set it to "
+                         f"a model your plan includes, then fleet_send {text} again (the failed turn used it up).")
             return
         notice = f"{self.name}: a {kind} error in its turn, which went on: {message}"
         if kind == "rate":

@@ -1035,6 +1035,29 @@ def test_grok_rate_error_probe_finds_the_plan_exclusion(live):
     assert "gpt-5.5" in rec["models"] and "not included in your" in rec["models"]["gpt-5.5"]["reason"]
 
 
+def test_grok_plan_notice_says_to_send_the_brief_again(live):
+    _oneshot(live)
+    live.script({"prompts": [{"error": PLAN_DATA}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "claude-haiku-5-5", provider="grok")
+    assert wait_until(lambda: _plan_notes(live), 15)
+    note = _plan_notes(live)[0].body
+    # the failed turn used the brief up: switching the model alone does nothing
+    assert "fleet_set" in note and "then fleet_send the brief again" in note and "used it up" in note
+    assert note.index("fleet_set") < note.index("fleet_send")
+
+
+def test_grok_plan_notice_in_a_later_turn_names_its_message(live):
+    _oneshot(live)
+    live.script({"prompts": [{}, {"error": PLAN_DATA}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "claude-haiku-5-5", provider="grok")
+    live.wait_status(td, "IDLE")
+    live.post("grok-1", "now the tests")
+    assert wait_until(lambda: _plan_notes(live), 15)
+    note = _plan_notes(live)[0].body
+    assert "then fleet_send the message that started that turn again" in note and "used it up" in note
+    assert "the brief" not in note
+
+
 def _excluded(live):
     p = live.home / ".fleet" / "harnesses" / "grok.excluded.json"
     return json.loads(p.read_text(encoding="utf-8"))["models"] if p.exists() else {}
