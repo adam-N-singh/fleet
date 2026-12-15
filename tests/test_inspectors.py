@@ -312,6 +312,27 @@ def test_excluded_model_shown_as_not_in_plan(home, stubs):
     assert not next(x for x in text.splitlines() if x.startswith("  grok-4.7:")).endswith("(not in plan)")
 
 
+@pytest.mark.parametrize("text", [
+    '{"models": ["claude-haiku-5-5"]}',          # a hand edit: a list, not a map
+    '{"models": "claude-haiku-5-5"}',
+    '["claude-haiku-5-5"]',
+    '{"models": {"m1": "not a record"}}',
+    '{"models": {"m1": {"date": 20261214, "reason": ["x"]}}}',
+    "not json at all",
+    "",
+])
+def test_a_malformed_exclusion_file_reads_as_empty(home, stubs, text):
+    p = paths.harness_cache_dir() / "grok.excluded.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    assert inspectors.excluded_models("grok") == {}
+    snap = inspectors.inspect("grok", refresh=True)        # inspect() never raises
+    assert "excluded_models" not in snap and not snap["errors"]
+    # a new record replaces the bad file
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    assert list(inspectors.excluded_models("grok")) == ["gpt-5.5"]
+
+
 def test_record_excluded_keeps_the_first_reason_and_ignores_empty(home):
     inspectors.record_excluded("grok", "m1", "first")
     inspectors.record_excluded("grok", "m1", "second")

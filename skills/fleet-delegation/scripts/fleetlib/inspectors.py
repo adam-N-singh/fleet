@@ -726,9 +726,15 @@ def _excluded_path(harness: str) -> Path:
 
 
 def excluded_models(harness: str) -> dict[str, dict]:
+    """The recorded exclusions. Never raises: a file that is not the shape
+    above (a hand edit, a torn write) reads as empty, and a record that is not
+    {date, reason} strings is skipped."""
     data = _read_json(_excluded_path(harness))
     models = data.get("models") if isinstance(data, dict) else None
-    return {m: dict(v) for m, v in (models or {}).items() if isinstance(v, dict)}
+    if not isinstance(models, dict):
+        return {}
+    return {m: dict(v) for m, v in models.items()
+            if isinstance(v, dict) and isinstance(v.get("date"), str) and isinstance(v.get("reason"), str)}
 
 
 def record_excluded(harness: str, model: str, reason: str) -> None:
