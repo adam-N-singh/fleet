@@ -340,7 +340,8 @@ def test_peer_message_to_idle_is_held_then_release_delivers(live):
     assert wait_until(lambda: len(live.codex("turn/start")) == 2)
     assert live.codex_inputs("turn/start")[1] == format_injection(m)
     live.wait_status(td, "IDLE")
-    assert live.state(td).held_count == 0
+    # held_count is recounted on the pilot's next tick, just after IDLE is saved.
+    assert wait_until(lambda: live.state(td).held_count == 0)
     assert live.bus.held("codex-1") == []
 
 
@@ -942,11 +943,41 @@ def test_launch_detached_access_denied_twice_is_raised(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
-def test_launch_detached_posix_starts_a_new_session(tmp_path, monkeypatch):
-    pilot_mod, calls = _fake_popen(monkeypatch)
+def test_launch_detached_posix_starts_through_sh_in_a_new_session(tmp_path, monkeypatch):
+    from fleetlib import pilot as pilot_mod
+    calls = []
+
+    class Sh:
+        returncode = 0
+
+        def communicate(self, timeout=None):
+            return b"4242\n", None
+
+    def popen(argv, **kw):
+        calls.append((argv, kw))
+        return Sh()
+
+    monkeypatch.setattr(pilot_mod.subprocess, "Popen", popen)
     monkeypatch.setattr(pilot_mod, "_WINDOWS", False)
-    assert pilot_mod.launch_detached(["x"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
-    assert calls[0].get("start_new_session") is True and "creationflags" not in calls[0]
+    assert pilot_mod.launch_detached(["x", "y"], cwd=tmp_path, env={}, log_path=tmp_path / "p.log") == 4242
+    argv, kw = calls[0]
+    assert argv[:2] == ["/bin/sh", "-c"] and argv[-2:] == ["x", "y"]
+    assert kw.get("start_new_session") is True and "creationflags" not in kw
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process reaping")
+def test_launch_detached_posix_pilot_is_not_our_child_so_it_never_lingers(tmp_path):
+    # As our child, a finished pilot stays a zombie until we reap it, and
+    # pid_alive (kill(pid, 0)) would call it alive. CI on Linux caught this.
+    from fleetlib import pilot as pilot_mod
+    from fleetlib.state import pid_alive
+    log = tmp_path / "p.log"
+    pid = pilot_mod.launch_detached([sys.executable, "-c", "print('hello from the pilot')"],
+                                    cwd=tmp_path, env=dict(os.environ), log_path=log)
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+    assert wait_until(lambda: not pid_alive(pid), timeout=10)
+    assert wait_until(lambda: "hello from the pilot" in log.read_text(), timeout=5)
 
 
 # -- a model the user's Grok plan excludes (T18 fix 3) --------------------------------

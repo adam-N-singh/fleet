@@ -159,6 +159,9 @@ _DETACHED_FLAGS = (getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
                    | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
 _BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
 _ERROR_ACCESS_DENIED = 5
+# POSIX: sh starts argv in the background with stdout joined to stderr (the
+# log), prints its pid and exits, so argv is not our child.
+_POSIX_SPAWN = '"$@" </dev/null >&2 & echo $!'
 
 
 def launch_detached(argv: list[str], *, cwd: str | Path, env: dict[str, str], log_path: str | Path) -> int:
@@ -168,17 +171,31 @@ def launch_detached(argv: list[str], *, cwd: str | Path, env: dict[str, str], lo
     On Windows it also tries to break away from the parent's job object, so a
     kill-on-close job around Claude Code's process tree doesn't take the pilot
     with it. A job that doesn't allow breakaway refuses CreateProcess with
-    ERROR_ACCESS_DENIED; then it starts once more without the flag."""
+    ERROR_ACCESS_DENIED; then it starts once more without the flag.
+
+    On POSIX it starts argv through a short-lived sh in a new session, so the
+    pilot is not this process's child. As a child it would stay a zombie after
+    exiting until this (often long-lived) process reaped it, and a zombie still
+    answers kill(pid, 0), so pid_alive would call a finished pilot alive. The
+    orphaned pilot is reparented to init (or a subreaper), which reaps it."""
     # Live-verified 2026-12-15 (Windows 11, Claude desktop app): Claude Code's
     # tree runs in jobs, CREATE_BREAKAWAY_FROM_JOB is accepted, and a process
     # started here kept running after the app was quit and reopened.
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    if _WINDOWS:
-        tries: list[dict[str, Any]] = [{"creationflags": _DETACHED_FLAGS | _BREAKAWAY},
-                                       {"creationflags": _DETACHED_FLAGS}]
-    else:
-        tries = [{"start_new_session": True}]
+    if not _WINDOWS:
+        with open(log_path, "ab") as log:
+            sh = subprocess.Popen(["/bin/sh", "-c", _POSIX_SPAWN, "sh", *argv], cwd=str(cwd), env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
+                                  close_fds=True, start_new_session=True)
+            out, _ = sh.communicate(timeout=30)
+        words = (out or b"").split()
+        if sh.returncode != 0 or not words or not words[-1].isdigit():
+            raise OSError(f"could not start {argv[0]!r} in the background (sh exited {sh.returncode}); "
+                          f"see {log_path}")
+        return int(words[-1])
+    tries: list[dict[str, Any]] = [{"creationflags": _DETACHED_FLAGS | _BREAKAWAY},
+                                   {"creationflags": _DETACHED_FLAGS}]
     with open(log_path, "ab") as log:
         for i, kw in enumerate(tries):
             try:
