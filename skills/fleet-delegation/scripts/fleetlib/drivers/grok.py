@@ -76,6 +76,32 @@ def plan_detail(data: Any) -> str | None:
     return text.strip() if isinstance(text, str) and NOT_INCLUDED_RE.search(text) else None
 
 
+_SUBJECT_RE = re.compile(r"([^:]+?)\s+is not included in your", re.I)
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.casefold()).strip("-")
+
+
+def named_model(sentence: str | None, names: dict[str, str], also: Any = ()) -> str | None:
+    """The model id a "<Name> is not included in your ..." sentence is about,
+    or None when unsure. `names` maps the session's model ids to their display
+    names (from configOptions); `also` adds ids known without a name. A display
+    name matching exactly wins; else a name or id spelled the same once case
+    and punctuation are set aside ("GPT 5.5" ~ "gpt-5.5"). Only a single match
+    counts."""
+    m = _SUBJECT_RE.search(sentence or "")
+    if not m:
+        return None
+    subject = m.group(1).strip()
+    hits = {mid for mid, name in names.items() if name and name.casefold() == subject.casefold()}
+    if not hits:
+        key = _norm(subject)
+        hits = {mid for mid, name in names.items() if key in (_norm(mid), _norm(name or ""))}
+        hits |= {mid for mid in also if mid and _norm(mid) == key}
+    return hits.pop() if len(hits) == 1 else None
+
+
 def classify(message: str | None, data: Any = None) -> str:
     """A JSON-RPC error (message, and its `data` when it has one) -> error
     kind: plan | rate | auth | other. A model the plan excludes is plan, though
@@ -181,6 +207,7 @@ class GrokDriver(ProcessDriver):
         self._tokens: dict[str, int] = {}    # session totals
         self._cancel_wanted = False
         self._cancel_sent: set[str] = set()
+        self._model_names: dict[str, str] = {}   # model id -> display name, from configOptions
 
     # -- Driver API ----------------------------------------------------------------
 
@@ -380,14 +407,24 @@ class GrokDriver(ProcessDriver):
         return None
 
     def _note_config(self, res: Any) -> None:
-        """The current model and effort from a result's configOptions."""
+        """The current model and effort from a result's configOptions, and the
+        models' display names (a plan error names its model by them)."""
         opts = res.get("configOptions") if isinstance(res, dict) else None
         for opt in opts or []:
-            if isinstance(opt, dict) and isinstance(opt.get("currentValue"), str):
+            if not isinstance(opt, dict):
+                continue
+            if opt.get("id") == "model":
+                self._model_names.update({o["value"]: o.get("name") or "" for o in opt.get("options") or []
+                                          if isinstance(o, dict) and isinstance(o.get("value"), str)})
+            if isinstance(opt.get("currentValue"), str):
                 if opt.get("id") == "model":
                     self._model = opt["currentValue"]
                 elif opt.get("id") == "reasoning_effort":
                     self._effort = opt["currentValue"]
+
+    def _plan_model(self, sentence: str | None) -> str | None:
+        """The id of the model a plan error's sentence names (see named_model)."""
+        return named_model(sentence, dict(self._model_names), also=(self._model,))
 
     def _check_idle(self) -> None:
         with self._lock:
@@ -631,8 +668,11 @@ class GrokDriver(ProcessDriver):
         if err is not None:
             kind = classify(err.message, err.data)
             msg = (plan_detail(err.data) if kind == "plan" else None) or err.message
+            # A plan error names its model; the session's may since have been
+            # switched in Grok's own UI, unseen by us: `model` is what it names.
             self._emit("error", msg, kind=kind, code=err.code, message=msg, raw=err.message,
-                       turn_id=self._turn, user=False, prompt_id=p.gid)
+                       turn_id=self._turn, user=False, prompt_id=p.gid,
+                       model=self._plan_model(msg) if kind == "plan" else None)
         else:
             res = res if isinstance(res, dict) else {}
             gid = (res.get("_meta") or {}).get("promptId") or p.gid

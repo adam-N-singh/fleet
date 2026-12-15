@@ -809,7 +809,7 @@ class Pilot:
             elif data.get("user"):
                 self._system(f"{self.name}: a turn the user started failed: {message}")
             else:
-                self.pending_error = self._diagnose(data.get("kind") or "other", message)
+                self.pending_error = self._diagnose(data.get("kind") or "other", message, data.get("model"))
                 self.error_noted, self.error_fresh = False, True
         elif t == "system" and data.get("exited"):
             self.died = text
@@ -825,13 +825,17 @@ class Pilot:
             self.note("system", f"could not write the cooldown file: {e}")
         return secs
 
-    def _diagnose(self, kind: str, message: str) -> tuple[str, str]:
+    def _diagnose(self, kind: str, message: str, named: str | None = None) -> tuple[str, str]:
         """Find the real cause of a Grok `rate` error. Grok reports a model the
         user's plan excludes as "Rate limited" (its error data usually says
-        more, and the driver then reports `plan` itself); when it does not, a
-        one-shot `grok -p` shows the CLI's own sentence. That probe runs at most
-        once per worker and model: the verdict is kept. A model found excluded
-        is recorded for fleet_start/fleet_set. Anything else stays as it was."""
+        more, and the driver then reports `plan` itself, with the model the
+        error names as `named`); when it does not, a one-shot `grok -p -m
+        <st.model>` shows the CLI's own sentence. That probe runs at most once
+        per worker and model: the verdict is kept. A model found excluded is
+        recorded for fleet_start/fleet_set: the one the error names, or the one
+        the probe ran on. Never st.model on a guess: the user may have switched
+        models in Grok's own UI, so when the error names none, nothing is
+        recorded. Anything else stays as it was."""
         st = self.st
         if kind == "rate" and st.adapter == "grok" and st.model:
             if st.model not in self.plan_verdicts:
@@ -839,12 +843,12 @@ class Pilot:
                 self.plan_verdicts[st.model] = grok_driver.probe_plan_exclusion(st.model, self.spec.get("cwd"))
             line = self.plan_verdicts[st.model]
             if line:
-                kind, message = "plan", line
-        elif kind == "plan" and st.model:
-            self.plan_verdicts.setdefault(st.model, message)
-        if kind == "plan" and st.model:
+                kind, message, named = "plan", line, st.model
+        elif kind == "plan" and named:
+            self.plan_verdicts.setdefault(named, message)
+        if kind == "plan" and named:
             from . import inspectors
-            inspectors.record_excluded(st.adapter, st.model, message)
+            inspectors.record_excluded(st.adapter, named, message)
         return kind, message
 
     def _report_error(self, kind: str, message: str) -> None:

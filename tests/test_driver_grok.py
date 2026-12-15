@@ -477,6 +477,38 @@ def test_grok_prompt_error_data_makes_it_a_plan_error(grok):
     assert err["data"]["raw"] == "Rate limited"
 
 
+NAMES = {"default": "Auto", "grok-4.7": "Grok 4.7", "gpt-5.5": "GPT-5.5", "claude-haiku-5-5": "Claude Haiku 5.5",
+         "gpt-5.3-codex": "Codex 5.3"}
+
+
+def test_named_model_finds_the_id_a_plan_sentence_names():
+    assert grok_mod.named_model(NOT_INCLUDED, NAMES) == "claude-haiku-5-5"            # by display name
+    assert grok_mod.named_model("Error: Codex 5.3 is not included in your weekly usage", NAMES) == "gpt-5.3-codex"
+    assert grok_mod.named_model("GPT 5.5 is not included in your weekly usage", NAMES) == "gpt-5.5"  # spelling
+    assert grok_mod.named_model("gpt-5.5 is not included in your usage", {}, also=("gpt-5.5",)) == "gpt-5.5"
+    # unsure: nothing
+    assert grok_mod.named_model("Mystery 9 is not included in your weekly usage", NAMES) is None
+    assert grok_mod.named_model("Rate limited", NAMES) is None
+    assert grok_mod.named_model("", NAMES) is None
+
+
+def test_grok_plan_error_names_the_model_it_is_about(grok):
+    d, ev = grok.make({"prompts": [{"error": PLAN_ERROR}]})
+    d.open()                     # the session is on grok-4.7; the error is about Claude Haiku 5.5
+    d.start_turn("hello")
+    _, err = ev.wait("error")
+    assert err["data"]["model"] == "claude-haiku-5-5"
+
+
+def test_grok_plan_error_naming_an_unknown_model_names_none(grok):
+    unknown = {**PLAN_ERROR, "data": {"message": "Mystery 9 is not included in your weekly usage: Buy credits."}}
+    d, ev = grok.make({"prompts": [{"error": unknown}]})
+    d.open()
+    d.start_turn("hello")
+    _, err = ev.wait("error")
+    assert err["data"]["kind"] == "plan" and err["data"]["model"] is None
+
+
 def test_probe_timeout_holds_when_a_grandchild_holds_the_pipes(monkeypatch, tmp_path):
     import json as _json, sys as _sys, time as _time
     stub = Path(__file__).resolve().parent / "stubs" / "fake_acp_agent.py"

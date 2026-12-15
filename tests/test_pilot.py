@@ -1035,6 +1035,32 @@ def test_grok_rate_error_probe_finds_the_plan_exclusion(live):
     assert "gpt-5.5" in rec["models"] and "not included in your" in rec["models"]["gpt-5.5"]["reason"]
 
 
+def _excluded(live):
+    p = live.home / ".fleet" / "harnesses" / "grok.excluded.json"
+    return json.loads(p.read_text(encoding="utf-8"))["models"] if p.exists() else {}
+
+
+def test_grok_plan_error_records_the_model_it_names_not_the_workers(live):
+    # The worker started on gpt-5.5 (st.model), but the session ran Claude Haiku
+    # 5.5, say after a switch in Grok's own UI: the error is about that one.
+    _oneshot(live)
+    live.script({"prompts": [{"error": PLAN_DATA}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    assert wait_until(lambda: _plan_notes(live), 15)
+    live.wait_status(td, "IDLE")
+    assert list(_excluded(live)) == ["claude-haiku-5-5"]
+
+
+def test_grok_plan_error_naming_no_known_model_records_nothing(live):
+    _oneshot(live)
+    unknown = {**PLAN_DATA, "data": {"message": "Mystery 9 is not included in your weekly usage: Buy credits."}}
+    live.script({"prompts": [{"error": unknown}]}, var="FAKE_ACP_SCRIPT")
+    td, _ = live.started("--model", "gpt-5.5", provider="grok")
+    assert wait_until(lambda: _plan_notes(live), 15)        # still reported
+    live.wait_status(td, "IDLE")
+    assert _excluded(live) == {}                             # unsure: nothing refused next time
+
+
 def test_grok_rate_error_with_real_rate_text_keeps_the_cooldown(live):
     _oneshot(live, stderr="Error: rate limit exceeded, try again in 20 minutes", code=1)
     live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")
