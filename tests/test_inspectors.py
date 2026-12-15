@@ -289,10 +289,10 @@ def test_cli_inspect_requires_a_target(tmp_path, isolated_env):
 
 # ---- models the user's plan excludes (learned live, T18 fix 3) --------------------------
 
-def test_excluded_model_record_survives_refresh_and_expiry(home, stubs):
+def test_excluded_model_record_survives_cache_expiry_but_not_a_refresh(home, stubs):
     inspectors.record_excluded("grok", "claude-haiku-5-5", "Claude Haiku 5.5 is not included in your "
                                "weekly usage: Buy credits.")
-    snap = inspectors.inspect("grok", refresh=True)
+    snap = inspectors.inspect("grok")         # no cache yet: a fresh inspect
     assert snap["excluded_models"]["claude-haiku-5-5"]["reason"].startswith("Claude Haiku 5.5 is not included")
     assert re.fullmatch(r"\d{4}-\d\d-\d\d", snap["excluded_models"]["claude-haiku-5-5"]["date"])
     assert len(snap["models"]) == 56
@@ -302,11 +302,57 @@ def test_excluded_model_record_survives_refresh_and_expiry(home, stubs):
     # a cached read carries it too, and other harnesses don't
     assert "claude-haiku-5-5" in inspectors.inspect("grok")["excluded_models"]
     assert "excluded_models" not in inspectors.inspect("codex", refresh=True)
+    assert "claude-haiku-5-5" in inspectors.inspect("grok")["excluded_models"]   # codex's refresh: not grok's
+    # an explicit refresh forgets it (the plan may have changed): a failed worker learns it again
+    assert "excluded_models" not in inspectors.inspect("grok", refresh=True)
+    assert inspectors.excluded_models("grok") == {}
+
+
+def test_inspect_all_refresh_forgets_every_harness_exclusion(home, stubs):
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    inspectors.inspect_all(refresh=True)
+    assert inspectors.excluded_models("grok") == {}
+
+
+def test_forget_excluded_drops_one_model(home):
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    inspectors.record_excluded("grok", "claude-haiku-5-5", "Claude Haiku 5.5 is not included in your weekly usage")
+    assert inspectors.forget_excluded("grok", "gpt-5.5") == ["gpt-5.5"]
+    assert list(inspectors.excluded_models("grok")) == ["claude-haiku-5-5"]
+    assert inspectors.forget_excluded("grok", "gpt-5.5") == []          # nothing left to forget
+    assert inspectors.forget_excluded("grok") == ["claude-haiku-5-5"]   # no model: all of them
+    assert inspectors.excluded_models("grok") == {}
+
+
+def test_forget_excluded_clears_a_malformed_file(home):
+    p = paths.harness_cache_dir() / "grok.excluded.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('{"models": ["x"]}', encoding="utf-8")
+    assert inspectors.forget_excluded("grok") == []
+    assert not p.exists()
+
+
+def test_cli_inspect_forget(tmp_path, isolated_env):
+    env = {**isolated_env, **stub_env()}
+    home = Path(isolated_env["HOME"])
+    p = home / ".fleet" / "harnesses" / "grok.excluded.json"
+    p.parent.mkdir(parents=True)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    p.write_text(json.dumps({"models": {"gpt-5.5": {"date": today, "reason": "r"},
+                                        "claude-haiku-5-5": {"date": today, "reason": "r"}}}), encoding="utf-8")
+    r = run_tool("fleet.py", "inspect", "grok", "--forget", "gpt-5.5", env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "forgot gpt-5.5" in r.stdout
+    assert list(json.loads(p.read_text(encoding="utf-8"))["models"]) == ["claude-haiku-5-5"]
+    r = run_tool("fleet.py", "inspect", "grok", "--forget", "gpt-5.5", env=env, cwd=tmp_path)
+    assert r.returncode == 0 and "gpt-5.5 is not recorded" in r.stdout
+    r = run_tool("fleet.py", "inspect", "--all", "--forget", "gpt-5.5", env=env, cwd=tmp_path)
+    assert r.returncode != 0                  # --forget names one harness
 
 
 def test_excluded_model_shown_as_not_in_plan(home, stubs):
     inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
-    text = inspectors.format_snapshot(inspectors.inspect("grok", refresh=True))
+    text = inspectors.format_snapshot(inspectors.inspect("grok"))
     line = next(x for x in text.splitlines() if x.startswith("  gpt-5.5:"))
     assert line.endswith("(not in plan)")
     assert not next(x for x in text.splitlines() if x.startswith("  grok-4.7:")).endswith("(not in plan)")

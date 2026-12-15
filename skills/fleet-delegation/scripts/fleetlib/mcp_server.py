@@ -178,9 +178,11 @@ _TOOLS = [
     Tool("fleet_inspect",
          "Capability snapshot of a harness: models with their efforts, tools, skills, MCP servers, "
          "plugins, hooks, quota. Without harness: codex, grok, claude and every registry provider. "
-         "Cached 24 h; refresh=true inspects again.",
+         "Cached 24 h; refresh=true inspects again and forgets the models earlier workers found "
+         "outside the user's plan (`excluded_models`).",
          {"harness": _s("codex, grok, claude, or a registry provider name", pattern=NAME_PATTERN),
-          "refresh": {"type": "boolean", "description": "ignore the 24 h cache", "default": False}},
+          "refresh": {"type": "boolean", "description": "ignore the 24 h cache and forget the models "
+                      "found outside the user's plan", "default": False}},
          (), _inspect, errors={"harness": "harness name"}),
     Tool("fleet_recommend",
          "Fit-check evidence for a task: every enabled harness x model pair, ranked, with gaps, track "

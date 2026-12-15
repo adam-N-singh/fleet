@@ -28,6 +28,16 @@ def cmd_inspect(args, parser):
     from fleetlib import inspectors  # lazy: `fleet version` stays instant
     if args.all == bool(args.harness):
         parser.error("inspect needs exactly one of <harness> or --all")
+    if args.forget:
+        if args.all:
+            parser.error("--forget needs one <harness>, not --all")
+        for model in args.forget:
+            if inspectors.forget_excluded(args.harness, model):
+                print(f"forgot {model}: {args.harness} may use it again (a worker that fails on it "
+                      "records it again)")
+            else:
+                print(f"{model} is not recorded as outside your {args.harness} plan: nothing to forget")
+        return 0
     if args.all:
         out = inspectors.inspect_all(refresh=args.refresh)
     else:
@@ -341,7 +351,10 @@ def main(argv=None):
     ins = sub.add_parser("inspect", help="capability snapshot of a harness (models, efforts, tools, ...)")
     ins.add_argument("harness", nargs="?", help="codex, grok, claude, or a registry provider name")
     ins.add_argument("--all", action="store_true", help="codex, grok, claude and the other registry providers")
-    ins.add_argument("--refresh", action="store_true", help="ignore the 24 h cache")
+    ins.add_argument("--refresh", action="store_true",
+                     help="ignore the 24 h cache and forget the models found outside your plan")
+    ins.add_argument("--forget", action="append", metavar="MODEL",
+                     help="forget that MODEL was found outside your plan (repeatable); prints no snapshot")
     ins.add_argument("--json", action="store_true", help="print the snapshot(s) as JSON")
     rc = sub.add_parser("recommend", help="fit-check evidence per harness x model pair; you decide")
     rc.add_argument("--task-type", required=True, help="implement, tests, refactor, ...")

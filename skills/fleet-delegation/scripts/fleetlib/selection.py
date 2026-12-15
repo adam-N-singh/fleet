@@ -52,10 +52,12 @@ def validate(choice: Choice, snapshot: dict | None, *, harness: str) -> list[str
     models = (snapshot or {}).get("models") or []
     gone = ((snapshot or {}).get("excluded_models") or {}).get(choice.model or "")
     if gone:   # learned from a worker that failed on it (inspectors.record_excluded)
+        until = f"on {gone['until']}" if gone.get("until") else "7 days after it was found"
         return [f"model '{choice.model}' is not in your {harness} plan (found {gone.get('date', '?')}: "
                 f"{gone.get('reason', 'not included in your usage')}). Use a model your plan includes "
-                f"(for example a grok-* model), or buy credits. If the plan has changed, delete it from "
-                f"~/.fleet/harnesses/{harness}.excluded.json"]
+                f"(for example a grok-* model), or buy credits. Once your plan includes it, forget this "
+                f"record with `fleet-run.cmd inspect {harness} --forget {choice.model}` (or fleet_inspect "
+                f"with refresh=true, which forgets every such record); it is forgotten by itself {until}."]
     if not models:
         choice.warnings.append(f"no inspect data for {harness}; model/effort not validated")
         return []

@@ -103,13 +103,18 @@ def test_validate_without_snapshot_warns():
 
 def test_validate_refuses_a_model_the_plan_excludes():
     s = snap(model("claude-haiku-5-5"), model("grok-4.7"))
-    s["excluded_models"] = {"claude-haiku-5-5": {"date": "2026-12-14", "reason": "Claude Haiku 5.5 is not "
+    s["excluded_models"] = {"claude-haiku-5-5": {"date": "2026-12-14", "until": "2026-12-21",
+                                                 "reason": "Claude Haiku 5.5 is not "
                                                  "included in your weekly usage: Buy credits or switch."}}
     errors = validate(Choice("claude-haiku-5-5", "", "user", "user"), s, harness="grok")
     assert len(errors) == 1
     assert "claude-haiku-5-5" in errors[0] and "2026-12-14" in errors[0]
     assert "not included in your weekly usage" in errors[0]        # the reason, quoted
     assert "grok-*" in errors[0] and "buy credits" in errors[0]    # the fix
+    # the way out once the plan includes it: forget it now, or wait until it expires
+    assert "fleet-run.cmd inspect grok --forget claude-haiku-5-5" in errors[0]
+    assert "refresh" in errors[0] and "2026-12-21" in errors[0]
+    assert ".excluded.json" not in errors[0]                       # no hand edits
     assert validate(Choice("grok-4.7", "", "user", "user"), s, harness="grok") == []
     s2 = {"models": [], "excluded_models": s["excluded_models"]}   # even with no model list
     assert validate(Choice("claude-haiku-5-5", "", "user", "user"), s2, harness="grok")

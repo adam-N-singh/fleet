@@ -778,6 +778,26 @@ def record_excluded(harness: str, model: str, reason: str) -> None:
         pass  # only costs one more failed worker
 
 
+def forget_excluded(harness: str, model: str | None = None) -> list[str]:
+    """Drop the record of `model` on `harness`, or every record when `model`
+    is None (a malformed file goes too). Returns the ids forgotten among those
+    that still held. Never raises."""
+    p = _excluded_path(harness)
+    have = excluded_models(harness)
+    gone = [m for m in have if model is None or m == model]
+    try:
+        if model is None:
+            p.unlink(missing_ok=True)
+        elif gone:
+            rest = {m: r for m, r in have.items() if m != model}
+            tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps({"models": rest}, indent=2), encoding="utf-8")
+            os.replace(tmp, p)
+    except OSError:
+        return []
+    return gone
+
+
 def _scrub(snap: dict) -> dict:
     """Last line of defence: no email-like text in anything we keep."""
     def walk(x: Any) -> Any:
@@ -794,7 +814,11 @@ def _scrub(snap: dict) -> dict:
 def inspect(harness: str, *, refresh: bool = False, registry: dict | None = None) -> dict:
     """Snapshot of one harness. Cached 24 h per user; never raises. Models the
     user's plan excludes (learned live, see record_excluded) are added as
-    `excluded_models`, each with the day it stops holding (`until`)."""
+    `excluded_models`, each with the day it stops holding (`until`). A
+    refresh forgets them: the user asks for a fresh look (a new login, a
+    plan with credits), and the next worker that fails learns them again."""
+    if refresh:
+        forget_excluded(harness)
     snap = _inspect(harness, refresh=refresh, registry=registry)
     ex = {m: {**r, "until": _excluded_until(r["date"])} for m, r in excluded_models(harness).items()}
     return {**snap, "excluded_models": ex} if ex else snap
