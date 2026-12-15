@@ -347,7 +347,7 @@ def test_peer_message_to_idle_is_held_then_release_delivers(live):
     live.control(td, "release")
     assert wait_until(lambda: len(live.codex("turn/start")) == 2)
     assert live.codex_inputs("turn/start")[1] == format_injection(m)
-    live.wait_status(td, "IDLE")
+    live.wait_turns_done(td, 2)
     # held_count is recounted on the pilot's next tick, just after IDLE is saved.
     assert wait_until(lambda: live.state(td).held_count == 0)
     assert live.bus.held("codex-1") == []
@@ -387,7 +387,7 @@ def test_pause_holds_supervisor_until_resume_then_handoff(live):
     live.control(td, "resume")
     assert wait_until(lambda: len(live.codex("turn/start")) == 2)
     assert live.codex_inputs("turn/start")[1] == format_injection(m)
-    live.wait_status(td, "IDLE")
+    live.wait_turns_done(td, 2)
     live.control(td, "handoff")
     live.wait_status(td, "HANDED_OFF")
     assert live.pilot_gone(td)
@@ -563,7 +563,7 @@ def test_wake_queued_at_cap_until_a_slot_frees(live):
     assert [x.id for x in live.bus.fetch("codex-1")] == [m.id]     # not acked while queued
     live.control(td2, "interrupt")
     assert wait_until(lambda: format_injection(m) in live.codex_inputs("turn/start"))
-    live.wait_status(td1, "IDLE")
+    live.wait_turns_done(td1, 2)
     assert not live.state(td1).wake_queued
     assert live.bus.fetch("codex-1") == []
 
