@@ -717,24 +717,46 @@ def _write_cache(snap: dict) -> None:
 # -- models the user's plan excludes: learned live, kept beside the cache --------------
 # <harness>.excluded.json = {"models": {<id>: {"date": "YYYY-MM-DD", "reason": <the CLI's sentence>}}}.
 # A file of its own, not a key of the snapshot cache: the cache expires after
-# 24 h and every refresh rewrites it, while an exclusion is only ever learned
-# from a failed worker and must outlive both. inspect() adds it to the snapshot
-# as `excluded_models` (the key is absent when nothing is excluded).
+# 24 h, while an exclusion is only ever learned from a failed worker and must
+# outlive it. A record holds for EXCLUDED_DAYS from the day it was found
+# (Grok's usage is weekly, and the user may buy credits); an explicit refresh
+# or `inspect --forget <model>` drops it sooner. inspect() adds the live ones
+# to the snapshot as `excluded_models`, each with `until` (the key is absent
+# when nothing is excluded).
+
+EXCLUDED_DAYS = 7
+
 
 def _excluded_path(harness: str) -> Path:
     return paths.harness_cache_dir() / f"{re.sub(r'[^A-Za-z0-9._-]', '_', harness)}.excluded.json"
 
 
+def _excluded_until(date: str) -> str | None:
+    """The first day a record found on `date` no longer holds, or None when
+    `date` is not a YYYY-MM-DD date."""
+    try:
+        return (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=EXCLUDED_DAYS)).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
 def excluded_models(harness: str) -> dict[str, dict]:
-    """The recorded exclusions. Never raises: a file that is not the shape
-    above (a hand edit, a torn write) reads as empty, and a record that is not
-    {date, reason} strings is skipped."""
+    """The exclusions that still hold, as stored. Never raises: a file that is
+    not the shape above (a hand edit, a torn write) reads as empty, and a
+    record that is not {date, reason} strings, or has expired, is skipped."""
     data = _read_json(_excluded_path(harness))
     models = data.get("models") if isinstance(data, dict) else None
     if not isinstance(models, dict):
         return {}
-    return {m: dict(v) for m, v in models.items()
-            if isinstance(v, dict) and isinstance(v.get("date"), str) and isinstance(v.get("reason"), str)}
+    today = _now().strftime("%Y-%m-%d")
+    out = {}
+    for m, v in models.items():
+        if not (isinstance(v, dict) and isinstance(v.get("date"), str) and isinstance(v.get("reason"), str)):
+            continue
+        until = _excluded_until(v["date"])
+        if until is not None and today < until:
+            out[m] = dict(v)
+    return out
 
 
 def record_excluded(harness: str, model: str, reason: str) -> None:
@@ -772,9 +794,9 @@ def _scrub(snap: dict) -> dict:
 def inspect(harness: str, *, refresh: bool = False, registry: dict | None = None) -> dict:
     """Snapshot of one harness. Cached 24 h per user; never raises. Models the
     user's plan excludes (learned live, see record_excluded) are added as
-    `excluded_models`; a refresh never drops them."""
+    `excluded_models`, each with the day it stops holding (`until`)."""
     snap = _inspect(harness, refresh=refresh, registry=registry)
-    ex = excluded_models(harness)
+    ex = {m: {**r, "until": _excluded_until(r["date"])} for m, r in excluded_models(harness).items()}
     return {**snap, "excluded_models": ex} if ex else snap
 
 
@@ -858,7 +880,8 @@ def format_snapshot(snap: dict) -> str:
     else:
         lines.append("models: none")
     for mid, rec in excluded.items():
-        lines.append(f"not in plan: {mid} (since {rec.get('date', '?')}): {rec.get('reason', '')}")
+        lines.append(f"not in plan: {mid} (since {rec.get('date', '?')}, until {rec.get('until') or '?'}): "
+                     f"{rec.get('reason', '')}")
     for field, label in (("tools", "tools"), ("skills", "skills"), ("mcp_servers", "MCP servers"),
                          ("plugins", "plugins"), ("hooks", "hooks"), ("agents", "agents")):
         n = count_of(snap, field)

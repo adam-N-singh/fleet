@@ -312,6 +312,42 @@ def test_excluded_model_shown_as_not_in_plan(home, stubs):
     assert not next(x for x in text.splitlines() if x.startswith("  grok-4.7:")).endswith("(not in plan)")
 
 
+def _at(monkeypatch, *ymd_h):
+    monkeypatch.setattr(inspectors, "_now", lambda: datetime(*ymd_h, tzinfo=timezone.utc))
+
+
+def test_an_exclusion_expires_seven_days_after_the_day_it_was_found(home, monkeypatch):
+    _at(monkeypatch, 2026, 12, 15, 23)
+    inspectors.record_excluded("grok", "m1", "M1 is not included in your weekly usage")
+    assert inspectors.excluded_models("grok")["m1"]["date"] == "2026-12-15"
+    _at(monkeypatch, 2026, 12, 21, 23)
+    assert "m1" in inspectors.excluded_models("grok")
+    _at(monkeypatch, 2026, 12, 22, 0)                      # Grok's usage is weekly
+    assert inspectors.excluded_models("grok") == {}
+    # learned again later: a fresh record, from that day
+    inspectors.record_excluded("grok", "m1", "again")
+    assert inspectors.excluded_models("grok")["m1"] == {"date": "2026-12-22", "reason": "again"}
+
+
+def test_the_snapshot_says_until_when_an_exclusion_holds(home, stubs, monkeypatch):
+    _at(monkeypatch, 2026, 12, 15, 9)
+    inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
+    snap = inspectors.inspect("grok", refresh=False)
+    assert snap["excluded_models"]["gpt-5.5"]["until"] == "2026-12-22"
+    assert "until" not in inspectors.excluded_models("grok")["gpt-5.5"]   # derived, never stored
+    text = inspectors.format_snapshot(snap)
+    assert "not in plan: gpt-5.5 (since 2026-12-15, until 2026-12-22): GPT 5.5 is not included" in text
+
+
+def test_an_undated_exclusion_is_skipped(home):
+    p = paths.harness_cache_dir() / "grok.excluded.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"models": {"m1": {"date": "last week", "reason": "r"},
+                                        "m2": {"date": inspectors._now().strftime("%Y-%m-%d"), "reason": "r"}}}),
+                 encoding="utf-8")
+    assert list(inspectors.excluded_models("grok")) == ["m2"]
+
+
 @pytest.mark.parametrize("text", [
     '{"models": ["claude-haiku-5-5"]}',          # a hand edit: a list, not a map
     '{"models": "claude-haiku-5-5"}',
