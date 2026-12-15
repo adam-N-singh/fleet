@@ -509,6 +509,31 @@ def test_grok_plan_error_naming_an_unknown_model_names_none(grok):
     assert err["data"]["kind"] == "plan" and err["data"]["model"] is None
 
 
+def test_grok_open_plan_error_names_the_model_it_set(grok, monkeypatch):
+    monkeypatch.setenv("FAKE_ACP_FAIL", "session/set_config_option")
+    monkeypatch.setenv("FAKE_ACP_ERROR", json.dumps(PLAN_ERROR))
+    d, _ = grok.make(model="claude-haiku-5-5")
+    with pytest.raises(DriverError) as ei:
+        d.open()
+    assert ei.value.kind == "plan" and ei.value.model == "claude-haiku-5-5"
+    assert NOT_INCLUDED in str(ei.value)
+    assert not d.alive
+
+
+def test_grok_open_plan_error_about_another_model_names_none(grok, monkeypatch):
+    monkeypatch.setenv("FAKE_ACP_FAIL", "session/set_config_option")
+    monkeypatch.setenv("FAKE_ACP_ERROR", json.dumps(
+        {**PLAN_ERROR, "data": {"message": "Mystery 9 is not included in your weekly usage: Buy credits."}}))
+    d, _ = grok.make(model="gpt-5.5")
+    with pytest.raises(DriverError) as ei:
+        d.open()
+    assert ei.value.kind == "plan" and ei.value.model is None     # unsure: not gpt-5.5
+
+
+def test_driver_errors_name_no_model_by_default():
+    assert DriverError("x").model is None
+
+
 def test_probe_timeout_holds_when_a_grandchild_holds_the_pipes(monkeypatch, tmp_path):
     import json as _json, sys as _sys, time as _time
     stub = Path(__file__).resolve().parent / "stubs" / "fake_acp_agent.py"

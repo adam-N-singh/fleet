@@ -676,14 +676,14 @@ class Pilot:
         self.driver = make_driver(s["adapter"], spec, self._driver_emit, log_dir=self.dir / "logs")
         try:
             res = self.driver.open()
-        except DriverError as e:
-            return self._fail(e.kind, str(e))
+        except DriverError as e:   # e.g. set_config_option refused a model the plan excludes
+            return self._fail(*self._diagnose(e.kind, str(e), e.model))
         st.session_id, st.mode, st.watch = res.session_id, res.mode, res.watch_hint
         self._save()
         try:
             st.turn_id = self.brief_turn = self.driver.start_turn(spec.brief_text)
         except DriverError as e:
-            kind, message = self._diagnose(e.kind, str(e))
+            kind, message = self._diagnose(e.kind, str(e), e.model)
             if kind != "plan":
                 return self._fail(kind, message)
             # the session is open: the worker waits for a model its plan includes
@@ -1018,7 +1018,7 @@ class Pilot:
                     st.turn_id = self.driver.start_turn(text)
                 except DriverError as e:
                     self.bus.untake(self.name, m.id)
-                    kind, why = self._diagnose(e.kind, str(e))
+                    kind, why = self._diagnose(e.kind, str(e), e.model)
                     if kind in ERROR_STATUS:   # rate or auth: as for the brief's turn
                         return self._fail(kind, why)
                     if kind == "plan":

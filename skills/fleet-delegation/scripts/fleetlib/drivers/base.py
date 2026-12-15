@@ -57,12 +57,14 @@ class OpenResult:
 
 
 class DriverError(Exception):
-    """A driver call failed. `kind` follows ERROR_KINDS."""
+    """A driver call failed. `kind` follows ERROR_KINDS. `model`: for a plan
+    error, the model id it is about, when the driver is sure of it."""
 
-    def __init__(self, message: str, *, kind: str = "other", code: object = None):
+    def __init__(self, message: str, *, kind: str = "other", code: object = None, model: str | None = None):
         super().__init__(message)
         self.kind = kind
         self.code = code
+        self.model = model
 
 
 class Driver(Protocol):

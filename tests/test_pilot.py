@@ -1084,6 +1084,23 @@ def test_grok_plan_error_naming_no_known_model_records_nothing(live):
     assert _excluded(live) == {}                             # unsure: nothing refused next time
 
 
+def test_grok_plan_error_at_open_is_recorded(live):
+    # set_config_option refuses the model: the session never opens
+    _oneshot(live)
+    live.env.update(FAKE_ACP_FAIL="session/set_config_option", FAKE_ACP_ERROR=json.dumps(PLAN_DATA))
+    r = live.start("--model", "claude-haiku-5-5", provider="grok")
+    assert "DISPATCHED" not in r.stdout, r.stdout + r.stderr
+    td = live.task_dirs[-1]
+    live.wait_status(td, "FAILED")
+    assert list(_excluded(live)) == ["claude-haiku-5-5"]
+    assert "not included in your weekly usage" in _excluded(live)["claude-haiku-5-5"]["reason"]
+    notes = [s for s in live.sup_inbox(kind="system") if "not included" in s.body]
+    assert notes and "grok-*" in notes[-1].body and "buy credits" in notes[-1].body
+    # so the next start refuses it before launching anything
+    r = live.start("--model", "claude-haiku-5-5", provider="grok")
+    assert r.returncode == 2 and "--forget claude-haiku-5-5" in r.stderr, r.stdout + r.stderr
+
+
 def test_grok_rate_error_with_real_rate_text_keeps_the_cooldown(live):
     _oneshot(live, stderr="Error: rate limit exceeded, try again in 20 minutes", code=1)
     live.script({"prompts": [{"error": RATED}]}, var="FAKE_ACP_SCRIPT")

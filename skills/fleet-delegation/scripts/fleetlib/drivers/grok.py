@@ -248,8 +248,7 @@ class GrokDriver(ProcessDriver):
             self._check_idle()
             failed = self._apply(model, effort)
             if failed:
-                what, e = failed
-                raise DriverError(f"grok could not {what}", kind=classify(e.message, e.data), code=e.code)
+                raise self._config_error(*failed)
             with self._lock:
                 self._check_idle()
                 tid = f"turn-{uuid.uuid4().hex[:12]}"
@@ -293,7 +292,7 @@ class GrokDriver(ProcessDriver):
                 return False
             failed = self._apply(model, effort)
             if failed:
-                what, e = failed
+                what, e, _ = failed
                 self._emit("system", f"grok could not {what}", code=e.code)
                 return False
             return True
@@ -369,9 +368,9 @@ class GrokDriver(ProcessDriver):
         self._note_config(res)
         failed = self._apply(self.spec.model, self.spec.effort)
         if failed:
+            err = self._config_error(*failed)   # a plan error here is recorded too: it names its model
             self._teardown()
-            what_failed, e = failed
-            raise DriverError(f"grok could not {what_failed}", kind=classify(e.message, e.data), code=e.code)
+            raise err
 
     def _session_params(self) -> dict:
         s = self.spec
@@ -387,9 +386,9 @@ class GrokDriver(ProcessDriver):
             params = {"sessionId": s.resume, **params}
         return params
 
-    def _apply(self, model: str | None, effort: str | None) -> tuple[str, RpcError] | None:
+    def _apply(self, model: str | None, effort: str | None) -> tuple[str, RpcError, str] | None:
         """Set the model, then the effort (each only when given). None when
-        both took; else what failed and its error."""
+        both took; else what failed, its error and the value it tried."""
         for config_id, value in (("model", model), ("reasoning_effort", effort)):
             if not value:
                 continue
@@ -397,7 +396,7 @@ class GrokDriver(ProcessDriver):
                 res = self._peer.request("session/set_config_option", {
                     "sessionId": self._session_id, "configId": config_id, "value": value}, timeout=CONFIG_TIMEOUT)
             except RpcError as e:
-                return f"set {config_id} to {value}: {plan_detail(e.data) or e.message}", e
+                return f"set {config_id} to {value}: {plan_detail(e.data) or e.message}", e, value
             with self._lock:
                 if config_id == "model":
                     self._model = value
@@ -422,9 +421,16 @@ class GrokDriver(ProcessDriver):
                 elif opt.get("id") == "reasoning_effort":
                     self._effort = opt["currentValue"]
 
-    def _plan_model(self, sentence: str | None) -> str | None:
+    def _plan_model(self, sentence: str | None, *also: str) -> str | None:
         """The id of the model a plan error's sentence names (see named_model)."""
-        return named_model(sentence, dict(self._model_names), also=(self._model,))
+        return named_model(sentence, dict(self._model_names), also=(*also, self._model))
+
+    def _config_error(self, what: str, e: RpcError, tried: str) -> DriverError:
+        """The DriverError for a failed session/set_config_option; a plan
+        error carries the model it names (the value tried is one candidate)."""
+        kind = classify(e.message, e.data)
+        model = self._plan_model(plan_detail(e.data) or e.message, tried) if kind == "plan" else None
+        return DriverError(f"grok could not {what}", kind=kind, code=e.code, model=model)
 
     def _check_idle(self) -> None:
         with self._lock:
