@@ -145,6 +145,14 @@ class Live:
         return [m for m in self.bus.fetch(SUP)
                 if (kind is None or m.kind == kind) and (sender is None or m.sender == sender)]
 
+    def wait_turns_done(self, td, n, sender="codex-1"):
+        """Wait until the pilot has finished n turns. Its status message for a
+        turn goes out as it handles that turn's end; IDLE alone may still be
+        the state from before the latest turn was saved as RUNNING."""
+        ok = wait_until(lambda: len(self.sup_inbox(kind="status", sender=sender)) >= n)
+        assert ok, f"{len(self.sup_inbox(kind='status', sender=sender))} turns done, wanted {n}"
+        self.wait_status(td, "IDLE")
+
     def codex(self, method):
         return [r for r in read_jsonl(self.codex_log) if r.get("method") == method]
 
@@ -318,7 +326,7 @@ def test_message_racing_turn_end_delivered_exactly_once(live):
     m = live.post("codex-1", "late news")
     want = format_injection(m)
     assert wait_until(lambda: len(live.codex("turn/start")) == 2)
-    live.wait_status(td, "IDLE")
+    live.wait_turns_done(td, 2)
     assert want in live.codex_inputs("turn/steer")       # the race happened
     assert live.codex_inputs("turn/start") == [BRIEF, want]
     delivered = [e for e in live.events(td, "delivered") if e["data"].get("id") == m.id]
@@ -570,7 +578,7 @@ def test_full_lifecycle(live):
     assert wait_until(lambda: not list((td / "control").glob("*.json")))
     wake = live.post("codex-1", "wake up")
     assert wait_until(lambda: len(live.codex("turn/start")) == 2)
-    live.wait_status(td, "IDLE")
+    live.wait_turns_done(td, 2)
     assert live.codex("turn/start")[1]["params"]["effort"] == "xhigh"
     assert live.state(td).effort == "xhigh"
     live.control(td, "stop")

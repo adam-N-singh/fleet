@@ -281,6 +281,10 @@ def test_grok_start_turn_refused_while_running(grok):
     assert d.running
     with pytest.raises(DriverError):
         d.start_turn("another")
+    # The fake logs what it reads in order: once the cancel sent next is in its
+    # log, any second prompt sent before it would be too.
+    d.interrupt()
+    assert wait_until(lambda: grok.notifications("session/cancel"))
     assert len(grok.requests("session/prompt")) == 1
 
 
