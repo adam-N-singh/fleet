@@ -126,5 +126,6 @@ Versions: Windows 11; fleet 0.8.0; codex-cli 0.165.0 (npm), Codex app-server dae
 | Grok `fleet_handoff` | PASS | pilot exited, session released; `grok --resume <id>` opened it with history |
 | Cross-worker `fleet_ask` | PASS | codex-4 → grok-2 answered correctly; bus hops 0 → 1, `in_reply_to` set |
 | Broadcast to idle workers | PASS | held (`why: idle`) until `fleet_release`, per worker |
+| Pilot survives quitting the Claude app (M10) | PASS | 2026-12-15: a `launch_detached` placeholder kept running after the user fully quit and reopened the Claude desktop app; `CREATE_BREAKAWAY_FROM_JOB` was accepted (no ACCESS_DENIED fallback) |
 
 Neither worker's sandbox could run `py` on this machine; the supervisor verified every result with `py -3 test_calc.py`.

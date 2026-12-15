@@ -169,8 +169,9 @@ def launch_detached(argv: list[str], *, cwd: str | Path, env: dict[str, str], lo
     kill-on-close job around Claude Code's process tree doesn't take the pilot
     with it. A job that doesn't allow breakaway refuses CreateProcess with
     ERROR_ACCESS_DENIED; then it starts once more without the flag."""
-    # UNVERIFIED (T18): whether Claude Code's process tree runs in a job at all,
-    # and whether that job allows breakaway.
+    # Live-verified 2026-12-15 (Windows 11, Claude desktop app): Claude Code's
+    # tree runs in jobs, CREATE_BREAKAWAY_FROM_JOB is accepted, and a process
+    # started here kept running after the app was quit and reopened.
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if _WINDOWS:

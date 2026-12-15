@@ -380,6 +380,8 @@ forwarded to you.
 >   - a turn you type in `codex agents` is seen at once, and the supervisor's messages are
 >     held, then delivered after 5 min of quiet;
 >   - the worker's shell runs with `FLEET_ROLE=worker`;
+>   - a worker's pilot keeps running when the Claude desktop app is quit
+>     (checked 2026-12-15);
 >   - a daemon restart is caught by a liveness probe and the worker reconnects:
 >     in the test, it was noticed after 36 s and reconnected 2 s later.
 > - **Grok Build** (grok 2.0.15, logged in through cursor.com Premium;

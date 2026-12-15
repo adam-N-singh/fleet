@@ -471,10 +471,11 @@ class CodexDriver(ProcessDriver):
                 # mode they run under the daemon's environment, which may be the
                 # Codex app's own (the user's desktop): without this a worker's
                 # `fleet-run.cmd send/start` would act as a supervisor.
-                # UNVERIFIED (T18): shell_environment_policy.set override (the
-                # config.toml table [shell_environment_policy] set = {...}, sent
-                # nested like mcp_servers; whether a per-thread override merges
-                # with the user's own policy is unconfirmed against real Codex).
+                # The config.toml table [shell_environment_policy] set = {...},
+                # sent nested like mcp_servers. Live-verified 2026-12-14 on the
+                # 0.177.4 daemon: the worker's shell saw FLEET_ROLE=worker and
+                # its own FLEET_AGENT. Not checked: how it merges with a user's
+                # own shell_environment_policy.
                 "shell_environment_policy": {"set": dict(worker)},
             },
         }
