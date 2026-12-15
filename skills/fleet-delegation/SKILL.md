@@ -313,9 +313,15 @@ warned about, not refused, since Grok accepts them). **The model list always
 comes from the harness, never from your memory; never invent ids.** Grok Build
 also lists non-xAI models (Gemini, GPT, Claude and others), but **the user's
 plan decides which of them run**: one the plan excludes fails with "not included
-in your ... usage" (shown as `(not in plan)` in `fleet inspect` once a worker
-has hit it, and then refused by `fleet_start` / `fleet_set`); use a model the
-plan includes (a grok-* model) or buy credits. State the choice in one line before starting, e.g. "codex-1:
+in your ... usage"; use a model the plan includes (a grok-* model) or buy
+credits. That failure is a plan error, not a rate limit (no cooldown): the
+worker stays alive, but the failed turn used up its text, so `fleet_set` it to
+a model the plan includes and then `fleet_send` the brief (or the message that
+started that turn) again. Fleet remembers the excluded model for 7 days: it is
+shown as `(not in plan)` in `fleet inspect` and refused by `fleet_start` /
+`fleet_set`. When the user's plan changes (credits bought), forget it with
+`fleet-run.cmd inspect grok --forget <model>`; `inspect --refresh` (or
+`fleet_inspect` with `refresh=true`) forgets every such record. State the choice in one line before starting, e.g. "codex-1:
 gpt-5.x, effort high (registry default for review)". The `DISPATCHED` block
 prints the resolved values and where each came from.
 

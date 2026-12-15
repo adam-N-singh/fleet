@@ -131,7 +131,10 @@ flat-rate subscriptions, so the per-token rung was never touched.
     only enterprise Gemini Code Assist licenses still work
   - **Grok Build CLI** (`grok login`) — xAI, SuperGrok / X Premium+. Its list
     also has non-xAI models, but your plan decides which of them run; fleet
-    reports an excluded one as a plan error (no cooldown) and refuses it next time
+    reports an excluded one as a plan error (no cooldown) and refuses it for
+    7 days, shown as `(not in plan)` in `fleet inspect`. After buying credits,
+    clear that with `fleet-run.cmd inspect grok --forget <model>` (or
+    `inspect --refresh`, which forgets every model recorded this way)
   - **Cursor CLI** (`cursor-agent login` or `CURSOR_API_KEY`) — Cursor plans
   - **GitHub Copilot CLI** (`copilot` login or `GH_TOKEN`) — Copilot plans
   - **Qwen Code** (API key or Qwen Coding Plan) — Alibaba Qwen models
