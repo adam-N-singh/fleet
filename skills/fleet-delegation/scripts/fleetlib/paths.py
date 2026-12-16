@@ -108,10 +108,39 @@ def find_bash() -> str | None:
     return None
 
 
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+# Adapter names whose CLI binary is called something else.
+_ADAPTER_CLI = {"antigravity": "agy"}
+
+
+def adapter_cli(adapter: str) -> str:
+    """CLI binary for a registry adapter: Antigravity ships as `agy`."""
+    return _ADAPTER_CLI.get(adapter, adapter)
+
+
+def _agy_install_paths() -> list[str]:
+    """Where Google's Windows installer puts agy. It also adds the folder to
+    the user PATH, but processes started before the install (the Claude
+    desktop app and the pilots it launched) never see that. A POSIX shell
+    started after the install already has it, so POSIX gets no fallback."""
+    local = os.environ.get("LOCALAPPDATA")
+    if not _windows() or not local:
+        return []
+    return [os.path.join(local, "agy", "bin", "agy.exe")]
+
+
+# CLI name -> function returning candidate paths to try after PATH misses.
+CLI_FALLBACKS = {"agy": _agy_install_paths}
+
+
 def cli_argv(name: str) -> list[str]:
     """argv prefix for launching a CLI. FLEET_CLI_<NAME> (a JSON array) wins,
     which lets tests and odd installs point at a Python stub; otherwise the
-    PATHEXT-aware lookup finds npm .CMD shims on Windows."""
+    PATHEXT-aware lookup finds npm .CMD shims on Windows, and last the
+    CLI_FALLBACKS install folders."""
     var = "FLEET_CLI_" + name.upper().replace("-", "_")
     raw = os.environ.get(var)
     if raw:
@@ -124,6 +153,10 @@ def cli_argv(name: str) -> list[str]:
         return val
     import shutil
     found = shutil.which(name)
-    if not found:
-        raise FileNotFoundError(f"{name} not found on PATH")
-    return [found]
+    if found:
+        return [found]
+    fallback = CLI_FALLBACKS.get(name)
+    for candidate in (fallback() if fallback else []):
+        if os.path.isfile(candidate):
+            return [candidate]
+    raise FileNotFoundError(f"{name} not found on PATH")
