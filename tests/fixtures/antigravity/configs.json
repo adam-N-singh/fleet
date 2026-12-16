@@ -1,0 +1,707 @@
+{
+  "gemini-4-neon": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-4-neon",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          },
+          {
+            "value": "xhigh",
+            "name": "Extra"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "gemini-4-carbon": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-4-carbon",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "gemini-4-hydrogen": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-4-hydrogen",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          },
+          {
+            "value": "xhigh",
+            "name": "Extra"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "gemini-pro-orchestrator-neon": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-pro-orchestrator-neon",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "gemini-pro-orchestrator": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-pro-orchestrator",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "gemini-pro-orchestrator-argon": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "gemini-pro-orchestrator-argon",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "claude-opus-5-5": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "claude-opus-5-5",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "medium",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  },
+  "claude-sonnet-5-5": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": "claude-sonnet-5-5",
+        "options": [
+          {
+            "value": "gemini-4-neon",
+            "name": "Gemini 4 Neon"
+          },
+          {
+            "value": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon"
+          },
+          {
+            "value": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen"
+          },
+          {
+            "value": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "value": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "value": "claude-opus-5-5",
+            "name": "Claude Opus 5.5"
+          },
+          {
+            "value": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5"
+          }
+        ]
+      },
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "medium",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+          {
+            "value": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "value": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "value": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      }
+    ]
+  }
+}
