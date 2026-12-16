@@ -1,7 +1,10 @@
 """fleetlib.inspectors: normalizers fed recorded CLI output, cache, failures, CLI."""
 import json
+import os
 import re
 import sys
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -413,6 +416,59 @@ def test_a_malformed_exclusion_file_reads_as_empty(home, stubs, text):
     # a new record replaces the bad file
     inspectors.record_excluded("grok", "gpt-5.5", "GPT 5.5 is not included in your weekly usage")
     assert list(inspectors.excluded_models("grok")) == ["gpt-5.5"]
+
+
+def _slow_exclusion_reads(monkeypatch):
+    """Widen the window between reading the exclusions file and writing it
+    back, which a lost update needs. Returns the real reader."""
+    read = inspectors.excluded_models
+
+    def slow(harness):
+        got = read(harness)
+        time.sleep(0.05)
+        return got
+
+    monkeypatch.setattr(inspectors, "excluded_models", slow)
+    return read
+
+
+def _together(*calls):
+    ts = [threading.Thread(target=f, args=a) for f, *a in calls]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+
+
+def test_exclusions_recorded_at_once_are_all_kept(home, monkeypatch):
+    # Pilots learning exclusions at the same moment must not lose each other's.
+    read = _slow_exclusion_reads(monkeypatch)
+    models = [f"m{i}" for i in range(6)]
+    _together(*[(inspectors.record_excluded, "grok", m, f"{m} is not included") for m in models])
+    assert sorted(read("grok")) == models
+
+
+def test_forgetting_and_recording_at_once_keeps_both(home, monkeypatch):
+    inspectors.record_excluded("grok", "m1", "M1 is not included")
+    read = _slow_exclusion_reads(monkeypatch)
+    _together((inspectors.forget_excluded, "grok", "m1"), (inspectors.record_excluded, "grok", "m2", "M2 too"))
+    assert sorted(read("grok")) == ["m2"]
+
+
+def test_an_exclusion_is_kept_when_the_file_is_briefly_held(home, monkeypatch):
+    # On Windows, replacing the file fails while another process is reading it:
+    # wait that out instead of dropping the record.
+    real, refused = os.replace, []
+
+    def replace(src, dst):
+        if not refused:
+            refused.append(dst)
+            raise PermissionError(13, "The process cannot access the file", str(dst))
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+    inspectors.record_excluded("grok", "m1", "M1 is not included")
+    assert refused and "m1" in inspectors.excluded_models("grok")
 
 
 def test_record_excluded_keeps_the_first_reason_and_ignores_empty(home):

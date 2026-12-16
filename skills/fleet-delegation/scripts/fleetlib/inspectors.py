@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
+from .bus import _replace_retry, file_lock
 from .jsonrpc import RpcError, kill_tree, spawn_peer
 
 SNAPSHOT_KEYS = ("harness", "version", "checked_at", "auth", "quota", "default_model",
@@ -759,21 +760,32 @@ def excluded_models(harness: str) -> dict[str, dict]:
     return out
 
 
+def _excluded_lock(p: Path):
+    """Serialises read-modify-write of one exclusions file across pilots, the
+    MCP server and the CLI (each may record or forget at the same moment)."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return file_lock(p.with_name(p.name + ".lock"), f"the {p.name} file")
+
+
+def _write_excluded(p: Path, models: dict[str, dict]) -> None:
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps({"models": models}, indent=2), encoding="utf-8")
+    _replace_retry(tmp, p)   # rides out a reader holding the file on Windows
+
+
 def record_excluded(harness: str, model: str, reason: str) -> None:
     """Remember that the user's plan does not include `model` on `harness`
     (the first reason and date are kept). Never raises."""
     if not model:
         return
+    p = _excluded_path(harness)
     try:
-        have = excluded_models(harness)
-        if model in have:
-            return
-        have[model] = {"date": _now().strftime("%Y-%m-%d"), "reason": _scrub({"r": reason})["r"]}
-        p = _excluded_path(harness)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps({"models": have}, indent=2), encoding="utf-8")
-        os.replace(tmp, p)
+        with _excluded_lock(p):
+            have = excluded_models(harness)
+            if model in have:
+                return
+            have[model] = {"date": _now().strftime("%Y-%m-%d"), "reason": _scrub({"r": reason})["r"]}
+            _write_excluded(p, have)
     except OSError:
         pass  # only costs one more failed worker
 
@@ -783,16 +795,16 @@ def forget_excluded(harness: str, model: str | None = None) -> list[str]:
     is None (a malformed file goes too). Returns the ids forgotten among those
     that still held. Never raises."""
     p = _excluded_path(harness)
-    have = excluded_models(harness)
-    gone = [m for m in have if model is None or m == model]
+    if not p.exists():
+        return []
     try:
-        if model is None:
-            p.unlink(missing_ok=True)
-        elif gone:
-            rest = {m: r for m, r in have.items() if m != model}
-            tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"models": rest}, indent=2), encoding="utf-8")
-            os.replace(tmp, p)
+        with _excluded_lock(p):
+            have = excluded_models(harness)
+            gone = [m for m in have if model is None or m == model]
+            if model is None:
+                p.unlink(missing_ok=True)
+            elif gone:
+                _write_excluded(p, {m: r for m, r in have.items() if m != model})
     except OSError:
         return []
     return gone

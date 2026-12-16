@@ -122,6 +122,38 @@ def _replace_retry(src: Path, dst: Path) -> bool:
     return False
 
 
+@contextlib.contextmanager
+def file_lock(path: Path, what: str) -> Iterator[None]:
+    """Hold an exclusive cross-process lock on `path` (created if missing) for
+    the with-block. Separate opens conflict even within one process, so it
+    also serialises threads. On Windows it gives up after _LOCK_DEADLINE with
+    TimeoutError ("could not lock <what>")."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    deadline = time.monotonic() + _LOCK_DEADLINE
+    try:
+        if os.name == "nt":
+            while True:
+                os.lseek(fd, 0, 0)
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # retries ~10 s itself
+                    break
+                except OSError:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"could not lock {what}")
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                os.lseek(fd, 0, 0)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 def _claim(src: Path, dst: Path) -> bool:
     """Move src to dst so that exactly one of several racing callers wins.
     os.replace is NOT exclusive on Windows (a loser holding a handle opened
@@ -171,32 +203,8 @@ class Bus:
         self.root.mkdir(parents=True, exist_ok=True)
 
     # ---- lock -----------------------------------------------------------
-    @contextlib.contextmanager
-    def _lock(self) -> Iterator[None]:
-        fd = os.open(self.root / "log.lock", os.O_RDWR | os.O_CREAT, 0o666)
-        deadline = time.monotonic() + _LOCK_DEADLINE
-        try:
-            if os.name == "nt":
-                while True:
-                    os.lseek(fd, 0, 0)
-                    try:
-                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # retries ~10 s itself
-                        break
-                    except OSError:
-                        if time.monotonic() > deadline:
-                            raise TimeoutError("could not lock the bus log")
-            else:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if os.name == "nt":
-                    os.lseek(fd, 0, 0)
-                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
+    def _lock(self) -> contextlib.AbstractContextManager[None]:
+        return file_lock(self.root / "log.lock", "the bus log")
 
     def _log_entries(self) -> Iterator[dict]:
         try:
