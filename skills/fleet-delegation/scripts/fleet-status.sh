@@ -15,6 +15,18 @@
 #   AUTH_ERROR    provider authentication problem — tell the user how to fix
 #   INCOMPLETE    worker process gone without an exit code — treat as failed
 #
+# Live workers (task dirs with state.json, started by fleet.py start) are
+# reported by `fleet.py status` with the same keys plus NAME, MODE, WATCH,
+# HELD and QUOTA, and these statuses as well:
+#   STARTING      the pilot is opening the session
+#   IDLE          the turn finished; the worker keeps its session and waits
+#                 for a message — VERIFY its work like DONE
+#   CLOSED        an IDLE worker closed after FLEET_IDLE_TIMEOUT: messages to
+#                 it are not read; its session is kept (resume = a new worker)
+#                 — VERIFY its work like DONE
+#   HANDED_OFF    handed to the user, who carries on in the session
+# --wait returns on any status except RUNNING and STARTING.
+#
 # Environment overrides:
 #   FLEET_RUNS_DIR (default .fleet-runs)   FLEET_COOLDOWN_SECONDS (default 900)
 #   FLEET_POLL_INTERVAL for --wait (default 20)
@@ -22,11 +34,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Windows-friendly python resolution: Git Bash usually has `python`, not `python3`.
-PY="${FLEET_PYTHON:-}"
-if [[ -z "$PY" ]]; then
-  if command -v python3 >/dev/null 2>&1; then PY="python3"; else PY="python"; fi
-fi
+# Resolve a working Python (skips Windows Store stubs; may set PY to "py -3").
+# shellcheck source=lib/python.sh
+source "$SCRIPT_DIR/lib/python.sh"; fleet_resolve_python
 RUNS_DIR="${FLEET_RUNS_DIR:-.fleet-runs}"
 COOLDOWN_SECONDS="${FLEET_COOLDOWN_SECONDS:-900}"
 POLL_INTERVAL="${FLEET_POLL_INTERVAL:-20}"
@@ -54,6 +64,11 @@ report_task() {
 
   if [[ ! -d "$task_dir" ]]; then
     echo "STATUS UNKNOWN (no such task)"
+    return 0
+  fi
+
+  if [[ -f "$task_dir/state.json" ]]; then  # a live worker
+    ${PY} "$SCRIPT_DIR/fleet.py" status --task-dir "$task_dir" | tail -n +2 | tr -d '\r'
     return 0
   fi
 
@@ -175,7 +190,7 @@ case "$MODE" in
     done
     FOUND=0
     for d in "$RUNS_DIR"/*/; do
-      [[ -d "$d" && -f "$d/pid" ]] || continue
+      [[ -d "$d" && ( -f "$d/pid" || -f "$d/state.json" ) ]] || continue
       FOUND=1
       report_task "$d"
       echo ""
@@ -189,7 +204,7 @@ case "$MODE" in
     DEADLINE=$(( $(date +%s) + TIMEOUT ))
     while true; do
       OUT="$(report_task "$RUNS_DIR/$TARGET")"
-      if ! grep -q "STATUS RUNNING" <<< "$OUT"; then
+      if ! grep -qE "^STATUS (RUNNING|STARTING)$" <<< "$OUT"; then
         printf '%s\n' "$OUT"; exit 0
       fi
       if (( $(date +%s) >= DEADLINE )); then

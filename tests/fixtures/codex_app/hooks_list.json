@@ -1,0 +1,57 @@
+{
+  "method": "hooks/list",
+  "params": {
+    "cwds": [
+      "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8"
+    ]
+  },
+  "result": {
+    "data": [
+      {
+        "cwd": "<HOME>\\AppData\\Local\\Temp\\fleet-probe-ikmcskk8",
+        "hooks": [
+          {
+            "key": "<HOME>\\.codex\\hooks.json:post_tool_use:0:0",
+            "eventName": "postToolUse",
+            "handlerType": "command",
+            "command": "cmd /c if exist \"<HOME>\\.agents\\skills\\impeccable\\scripts\\impeccable.cmd\" \"<HOME>\\.agents\\skills\\impeccable\\scripts\\impeccable.cmd\" hook",
+            "async": false,
+            "matcher": "Edit|Write|apply_patch",
+            "timeoutSec": 5,
+            "statusMessage": "Checking UI changes",
+            "additionalContextLimit": null,
+            "sourcePath": "<HOME>\\.codex\\hooks.json",
+            "source": "user",
+            "pluginId": null,
+            "displayOrder": 0,
+            "enabled": true,
+            "isManaged": false,
+            "currentHash": "sha256:fb98470408a663ba09440a919b8b088a1db0608a1d14b710e283bb296e29b761",
+            "trustStatus": "trusted"
+          },
+          {
+            "key": "<HOME>\\.codex\\hooks.json:stop:0:0",
+            "eventName": "stop",
+            "handlerType": "command",
+            "command": "cmd /c if exist \"<HOME>\\.agents\\skills\\impeccable\\scripts\\impeccable.cmd\" \"<HOME>\\.agents\\skills\\impeccable\\scripts\\impeccable.cmd\" hook",
+            "async": false,
+            "matcher": null,
+            "timeoutSec": 30,
+            "statusMessage": "Design deep pass",
+            "additionalContextLimit": null,
+            "sourcePath": "<HOME>\\.codex\\hooks.json",
+            "source": "user",
+            "pluginId": null,
+            "displayOrder": 1,
+            "enabled": true,
+            "isManaged": false,
+            "currentHash": "sha256:1afa8a4c8046bae0f7a476fe9fc5f7af38cc446a5a3db824bc80b790b9cbc0af",
+            "trustStatus": "trusted"
+          }
+        ],
+        "warnings": [],
+        "errors": []
+      }
+    ]
+  }
+}

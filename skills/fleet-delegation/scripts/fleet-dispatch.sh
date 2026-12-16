@@ -4,7 +4,12 @@
 # Usage:
 #   fleet-dispatch.sh --provider <name> --brief <file>
 #                     [--model <override>] [--effort <level>] [--cwd <dir>]
-#                     [--resume <session_id>]
+#                     [--resume <session_id>] [--task-type <type>]
+#
+# A provider with "live": true in the registry and a codex or grok adapter
+# runs as a live worker instead (fleet.py start, same arguments): the output
+# adds NAME, EFFORT, MODE and WATCH lines. --task-type picks the registry's
+# effort_by_task_type for live workers; one-shot workers ignore it.
 #
 # Output (machine-readable, one field per line):
 #   DISPATCHED + TASK_ID/PROVIDER/MODEL/SESSION/LOG/CHECK   worker running
@@ -23,16 +28,21 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Windows-friendly python resolution: Git Bash usually has `python`, not `python3`.
-PY="${FLEET_PYTHON:-}"
-if [[ -z "$PY" ]]; then
-  if command -v python3 >/dev/null 2>&1; then PY="python3"; else PY="python"; fi
+# Workers never start workers: refuse inside a fleet worker before anything is
+# parsed or exported, on the one-shot and the live path alike.
+if [[ "${FLEET_ROLE:-}" == "worker" ]]; then
+  echo "ERROR: fleet-dispatch.sh refuses to run inside a fleet worker (FLEET_ROLE=worker): workers never start workers" >&2
+  exit 2
 fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve a working Python (skips Windows Store stubs; may set PY to "py -3").
+# shellcheck source=lib/python.sh
+source "$SCRIPT_DIR/lib/python.sh"; fleet_resolve_python
 RUNS_DIR="${FLEET_RUNS_DIR:-.fleet-runs}"
 MAX_TOTAL="${FLEET_MAX_WORKERS_TOTAL:-4}"
 
-PROVIDER="" BRIEF="" MODEL="" EFFORT="" WORKDIR="$(pwd)" RESUME=""
+PROVIDER="" BRIEF="" MODEL="" EFFORT="" WORKDIR="$(pwd)" RESUME="" TASK_TYPE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -42,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --effort)   EFFORT="$2";   shift 2 ;;
     --cwd)      WORKDIR="$2";  shift 2 ;;
     --resume)   RESUME="$2";   shift 2 ;;
+    --task-type) TASK_TYPE="$2"; shift 2 ;;
     -h|--help)  grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -88,6 +99,17 @@ if [[ -n "$RESUME" && "$ADAPTER_SUPPORTS_RESUME" != "yes" ]]; then
   exit 2
 fi
 
+# Live workers: fleet.py start does the rest (model/effort resolution and
+# validation, cooldown, caps, launch) and prints the DISPATCHED block.
+if [[ "$($REG get "$PROVIDER" live false)" == "true" && ( "$ADAPTER" == "codex" || "$ADAPTER" == "grok" ) ]]; then
+  LIVE_ARGS=(start --provider "$PROVIDER" --brief "$BRIEF" --cwd "$WORKDIR")
+  [[ -n "$MODEL" ]] && LIVE_ARGS+=(--model "$MODEL")
+  [[ -n "$EFFORT" ]] && LIVE_ARGS+=(--effort "$EFFORT")
+  [[ -n "$RESUME" ]] && LIVE_ARGS+=(--resume "$RESUME")
+  [[ -n "$TASK_TYPE" ]] && LIVE_ARGS+=(--task-type "$TASK_TYPE")
+  exec ${PY} "$SCRIPT_DIR/fleet.py" "${LIVE_ARGS[@]}"
+fi
+
 [[ -n "$MODEL" ]] || MODEL="$($REG get "$PROVIDER" default_model "")"
 
 mkdir -p "$RUNS_DIR"
@@ -104,19 +126,21 @@ if [[ -f "$COOLDOWN_FILE" ]]; then
   fi
 fi
 
-# Concurrency: per-provider cap from registry, plus a global cap
+# Concurrency: per-provider cap from registry, plus a global cap. Running
+# one-shot workers and RUNNING/STARTING live workers count; idle live
+# workers don't.
 MAX_PROVIDER="$($REG get "$PROVIDER" max_workers 2)"
-LIVE_TOTAL=0
-LIVE_PROVIDER=0
-for d in "$RUNS_DIR"/*/; do
-  [[ -d "$d" && -f "$d/pid" && ! -f "$d/exit-code" ]] || continue
-  WPID="$(cat "$d/pid" 2>/dev/null || true)"
-  if [[ -n "$WPID" ]] && kill -0 "$WPID" 2>/dev/null; then
-    LIVE_TOTAL=$(( LIVE_TOTAL + 1 ))
-    TP="$(${PY} -c "import json,sys;print(json.load(open(sys.argv[1])).get('provider',''))" "$d/meta.json" 2>/dev/null || true)"
-    [[ "$TP" == "$PROVIDER" ]] && LIVE_PROVIDER=$(( LIVE_PROVIDER + 1 ))
-  fi
-done
+LIVE_TOTAL=""
+LIVE_PROVIDER=""
+# (tr: Windows Python ends the line with CRLF, and `read` would keep the CR)
+COUNTS="$(${PY} "$SCRIPT_DIR/fleet.py" counts --provider "$PROVIDER" --runs-dir "$RUNS_DIR" | tr -d '\r')" || COUNTS=""
+read -r _ LIVE_TOTAL _ LIVE_PROVIDER <<< "$COUNTS" || true
+if ! [[ "$LIVE_TOTAL" =~ ^[0-9]+$ && "$LIVE_PROVIDER" =~ ^[0-9]+$ ]]; then
+  # Fail open (a broken count must not block every dispatch), but never silently.
+  echo "WARN: could not count running workers; cap not enforced" >&2
+  LIVE_TOTAL=0
+  LIVE_PROVIDER=0
+fi
 if (( LIVE_PROVIDER >= MAX_PROVIDER )); then
   echo "BUSY $PROVIDER: $LIVE_PROVIDER workers running (provider max $MAX_PROVIDER). Try another provider or wait."
   exit 5
@@ -141,6 +165,20 @@ cp "$BRIEF" "$TASK_DIR/brief.md"
   git -C "$WORKDIR" status --porcelain 2>/dev/null
 } > "$TASK_DIR/pre-state" || true
 
+# Worker identity tags (FLEET_ROLE is what the fleet tools check first).
+SUPERVISOR_NAME="$(${PY} "$SCRIPT_DIR/fleet.py" whoami 2>/dev/null || echo supervisor)"
+WORKER_BUS="${FLEET_BUS:-$(${PY} "$SCRIPT_DIR/fleet.py" whoami --bus --cwd "$WORKDIR" 2>/dev/null || true)}"
+
+# The supervisor session's own identity stays behind: ORCA_* would make the
+# worker report its events as the supervisor's Orca pane (Orca's global
+# Grok hook).
+drop_session_vars() {
+  local v
+  for v in $(compgen -e); do
+    case "$v" in [Oo][Rr][Cc][Aa]_*) unset "$v" ;; esac
+  done
+}
+
 CMD=()
 CMD_STDIN="yes"
 adapter_build_cmd "$MODEL" "$EFFORT" "$WORKDIR" "$RESUME" "$TASK_DIR/brief.md"
@@ -158,6 +196,9 @@ if [[ "$CMD_STDIN" == "yes" ]]; then
   (
     set +e
     cd "$WORKDIR"
+    drop_session_vars
+    export FLEET_ROLE=worker FLEET_AGENT="$PROVIDER-$TASK_ID" FLEET_SUPERVISOR="$SUPERVISOR_NAME"
+    [[ -n "$WORKER_BUS" ]] && export FLEET_BUS="$WORKER_BUS"
     "${CMD[@]}" < "$TASK_DIR/brief.md" > "$TASK_DIR/events.jsonl" 2> "$TASK_DIR/stderr.log"
     echo "$?" > "$TASK_DIR/exit-code"
   ) >/dev/null 2>&1 &
@@ -165,12 +206,20 @@ else
   (
     set +e
     cd "$WORKDIR"
+    drop_session_vars
+    export FLEET_ROLE=worker FLEET_AGENT="$PROVIDER-$TASK_ID" FLEET_SUPERVISOR="$SUPERVISOR_NAME"
+    [[ -n "$WORKER_BUS" ]] && export FLEET_BUS="$WORKER_BUS"
     "${CMD[@]}" > "$TASK_DIR/events.jsonl" 2> "$TASK_DIR/stderr.log"
     echo "$?" > "$TASK_DIR/exit-code"
   ) >/dev/null 2>&1 &
 fi
 WORKER_PID=$!
 disown "$WORKER_PID" 2>/dev/null || true
+# Git Bash: $! is an MSYS pid; record the Windows pid too, for the Python
+# side's liveness check (fleet.py counts).
+if [[ -r "/proc/$WORKER_PID/winpid" ]]; then
+  cat "/proc/$WORKER_PID/winpid" > "$TASK_DIR/winpid" 2>/dev/null || true
+fi
 echo "$WORKER_PID" > "$TASK_DIR/pid"
 
 # Wait briefly for a session id, or catch an immediate failure.

@@ -1,11 +1,12 @@
 {
-  "_comment": "Fleet provider registry. Copy to ./.fleet/providers.json (project) or ~/.fleet/providers.json (user) and edit to match what YOU actually have access to. Run /fleet-init to have Claude draft this for you with current models and pricing. Fields: enabled, adapter (codex|antigravity|gemini|opencode|claude|grok|cursor|copilot|qwen|droid|amp), access (subscription|api|local|free), default_model (REQUIRED for opencode, provider/model form; empty elsewhere = CLI default), max_workers, cost, strengths/weaknesses (short, honest, yours \u2014 these steer routing), context_window, trust (standard|restricted), notes. Optional per-provider: soft_weekly_cap {tasks and/or tokens} for quota pacing, review_after (ISO date) for scheduled access-term changes. Optional top-level supervisor block: the supervisor's OWN model rates, used for pre-dispatch spend ballparks and realized-savings estimates.",
+  "_comment": "Fleet provider registry. Copy to ./.fleet/providers.json (project) or ~/.fleet/providers.json (user) and edit to match what YOU actually have access to. Run /fleet-init to have Claude draft this for you with current models and pricing. Fields: enabled, adapter (codex|antigravity|gemini|opencode|claude|grok|cursor|copilot|qwen|droid|amp), access (subscription|api|local|free), default_model (REQUIRED for opencode, provider/model form; empty elsewhere = CLI default), max_workers, cost, strengths/weaknesses (short, honest, yours \u2014 these steer routing), context_window, trust (standard|restricted), notes. Optional per-provider (live workers): live (bool), default_effort (empty = CLI default), effort_by_task_type {task_type: effort}, benchmarks [{model, note, source, date (ISO)}]. Optional per-provider: soft_weekly_cap {tasks and/or tokens} for quota pacing, review_after (ISO date) for scheduled access-term changes. Optional top-level supervisor block: the supervisor's OWN model rates, used for pre-dispatch spend ballparks and realized-savings estimates; subagent_models lists the cheaper models the supervisor delegates to.",
   "supervisor": {
     "model": "",
     "input_per_mtok": 0,
     "output_per_mtok": 0,
     "cache_read_per_mtok": 0,
     "cache_write_per_mtok": 0,
+    "subagent_models": [],
     "notes": "PLACEHOLDER \u2014 research the supervisor model's current API list price (web search, never memory) and date-stamp it, e.g. 'pricing verified 2026-08'. On a flat-rate plan, use the API list price for the same model \u2014 the market value of quota that delegation preserves. Cache rates are optional (self_usage.py assumes read=input/10, write=input*1.25 when absent) but keep measured self-usage honest: transcripts are dominated by cheap cache reads."
   },
   "providers": {
@@ -14,6 +15,20 @@
       "adapter": "codex",
       "access": "subscription",
       "default_model": "",
+      "live": true,
+      "default_effort": "",
+      "effort_by_task_type": {
+        "review": "high",
+        "mechanical": "low"
+      },
+      "benchmarks": [
+        {
+          "model": "example-model",
+          "note": "EXAMPLE ONLY — replace with a measured result for your own tasks",
+          "source": "https://example.com/benchmark",
+          "date": "2026-01-01"
+        }
+      ],
       "max_workers": 2,
       "cost": {
         "mode": "flat",
@@ -135,6 +150,8 @@
       "adapter": "grok",
       "access": "subscription",
       "default_model": "",
+      "live": true,
+      "default_effort": "",
       "max_workers": 2,
       "cost": {
         "mode": "flat",
@@ -173,7 +190,7 @@
       ],
       "context_window": 200000,
       "trust": "standard",
-      "notes": "Cursor CLI (cursor-agent -p, --force). Auth: cursor-agent login, or CURSOR_API_KEY for headless. context_window depends on the selected model — adjust to your default."
+      "notes": "DEPRECATED: Grok Build is now Cursor's CLI; use the grok adapter. Kept for installs that still have cursor-agent. Cursor CLI (cursor-agent -p, --force). Auth: cursor-agent login, or CURSOR_API_KEY for headless. context_window depends on the selected model — adjust to your default."
     },
     "copilot": {
       "enabled": false,

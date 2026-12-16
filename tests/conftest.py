@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "fleet-delegation" / "scripts"
+sys.path.insert(0, str(SCRIPTS))  # lets tests `import fleetlib`
 
 
-def run_tool(script, *args, env=None, cwd=None):
-    """Run a scripts/*.py tool with an isolated environment."""
+def run_tool(script, *args, env=None, cwd=None, encoding=None):
+    """Run a scripts/*.py tool with an isolated environment. `encoding`
+    decodes its output (default: the locale's, as text=True does)."""
     e = os.environ.copy()
     # Point HOME (POSIX) and USERPROFILE (Windows) away from the real home so
     # ~/.fleet/providers.json on a developer machine can never leak into tests.
@@ -20,7 +22,7 @@ def run_tool(script, *args, env=None, cwd=None):
         e.update(env)
     return subprocess.run(
         [sys.executable, str(SCRIPTS / script), *args],
-        capture_output=True, text=True, env=e, cwd=cwd,
+        capture_output=True, text=True, env=e, cwd=cwd, encoding=encoding,
     )
 
 

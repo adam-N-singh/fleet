@@ -1,0 +1,405 @@
+
+  Environment
+  └ Version: 2.0.15 [unified]
+  └ Update channel: unified (from your configuration files)
+  └ CWD: <HOME>\AppData\Local\Temp\fleet-grok-probe-g2mn7h2m\repo
+  └ Git root: <HOME>/AppData/Local/Temp/fleet-grok-probe-g2mn7h2m/repo/
+  └ Project trusted: no
+
+  Project Instructions (None)
+
+  Permissions
+  └ Source: (none)
+  └ 0 loaded, 0 skipped
+
+  Login Policy
+  └ disable_api_key_auth: (unset)
+  └ force_login_team_uuid: (none)
+  └ api_key_auth_disabled: false
+  └ auth_provider_command: (unset)
+  └ auth_provider_label: (unset)
+  └ auth_token_ttl: (unset)
+
+  Skills (266)
+  └ airunway-aks-setup                      user
+  └ appinsights-instrumentation             user
+  └ azure-ai                                user
+  └ azure-aigateway                         user
+  └ azure-app-onboard                       user
+  └ azure-app-onboard-prereq                user
+  └ azure-cloud-migrate                     user
+  └ azure-compliance                        user
+  └ azure-compute                           user
+  └ azure-deploy                            user
+  └ azure-diagnostics                       user
+  └ azure-enterprise-infra-planner          user
+  └ azure-kubernetes                        user
+  └ azure-kubernetes-app-deploy             user
+  └ azure-kubernetes-automatic-readiness    user
+  └ azure-kusto                             user
+  └ azure-messaging                         user
+  └ azure-observability                     user
+  └ azure-prepare                           user
+  └ azure-quotas                            user
+  └ azure-reliability                       user
+  └ azure-resource-lookup                   user
+  └ azure-resource-visualizer               user
+  └ azure-storage                           user
+  └ azure-upgrade                           user
+  └ azure-validate                          user
+  └ discover-azure-skills                   user
+  └ entra-agent-id                          user
+  └ entra-app-registration                  user
+  └ impeccable                              user
+  └ microsoft-foundry                       user
+  └ finetuning                              user
+  └ deploy-model                            user
+  └ capacity                                user
+  └ customize                               user
+  └ preset                                  user
+  └ python-appservice-deploy                user
+  └ reverse-engineer-anything               user
+  └ agent-handoff-summary                   user [claude]
+  └ algorithmic-art                         user [claude]
+  └ brand-guidelines                        user [claude]
+  └ built-in-browser                        user [claude]
+  └ canvas-design                           user [claude]
+  └ chrome-browser                          user [claude]
+  └ computer-use                            user [claude]
+  └ context-recovery                        user [claude]
+  └ deep-research                           user [claude]
+  └ doc-coauthoring                         user [claude]
+  └ docs                                    user [claude] [collides with /docs → /user:docs]
+  └ google-workspace                        user [claude]
+  └ import-memory                           user [claude]
+  └ internal-comms                          user [claude]
+  └ learn                                   user [claude]
+  └ mcp-builder                             user [claude]
+  └ morning                                 user [claude]
+  └ night-shift                             user [claude]
+  └ slack-gif-creator                       user [claude]
+  └ theme-factory                           user [claude]
+  └ web-artifacts-builder                   user [claude]
+  └ build-with-ai                           bundled
+  └ code-review                             bundled
+  └ create-skill                            bundled
+  └ create-workflow                         bundled
+  └ docx                                    bundled
+  └ imagine                                 bundled [collides with /imagine → /bundled:imagine]
+  └ imagine-video                           bundled [collides with /imagine-video → /bundled:imagine-video]
+  └ long-running-background-tasks           bundled
+  └ migrate-workflow                        bundled
+  └ pdf                                     bundled
+  └ pptx                                    bundled
+  └ resume-claude                           bundled
+  └ resume-codex                            bundled
+  └ resume-cursor                           bundled
+  └ resume-grok                             bundled
+  └ skill-design-principles                 bundled
+  └ statusline                              bundled
+  └ threejs-frame-conventions               bundled
+  └ a11y-debugging                          plugin: chrome-devtools-mcp [claude]
+  └ chrome-devtools                         plugin: chrome-devtools-mcp [claude]
+  └ chrome-devtools-cli                     plugin: chrome-devtools-mcp [claude]
+  └ cookie-debugging                        plugin: chrome-devtools-mcp [claude]
+  └ debug-optimize-lcp                      plugin: chrome-devtools-mcp [claude]
+  └ memory-leak-debugging                   plugin: chrome-devtools-mcp [claude]
+  └ troubleshooting                         plugin: chrome-devtools-mcp [claude]
+  └ codex-cli-runtime                       plugin: codex [claude]
+  └ codex-result-handling                   plugin: codex [claude]
+  └ gpt-5-4-prompting                       plugin: codex [claude]
+  └ adversarial-review                      plugin: codex [claude]
+  └ cancel                                  plugin: codex [claude]
+  └ rescue                                  plugin: codex [claude]
+  └ result                                  plugin: codex [claude]
+  └ review                                  plugin: codex [claude]
+  └ setup                                   plugin: codex [claude]
+  └ status                                  plugin: codex [claude] [collides with /status → /codex:status]
+  └ datarobot-agent-assist                  plugin: datarobot-agent-skills [claude]
+  └ datarobot-agent-assist-build            plugin: datarobot-agent-skills [claude]
+  └ datarobot-agent-assist-simulate         plugin: datarobot-agent-skills [claude]
+  └ datarobot-agent-llm-selection           plugin: datarobot-agent-skills [claude]
+  └ datarobot-app-framework-cicd            plugin: datarobot-agent-skills [claude]
+  └ datarobot-connectivity-datastore-sql    plugin: datarobot-agent-skills [claude]
+  └ datarobot-connectivity-jdbc-sql         plugin: datarobot-agent-skills [claude]
+  └ datarobot-data-preparation              plugin: datarobot-agent-skills [claude]
+  └ datarobot-discover                      plugin: datarobot-agent-skills [claude]
+  └ datarobot-external-agent-monitoring     plugin: datarobot-agent-skills [claude]
+  └ datarobot-feature-engineering           plugin: datarobot-agent-skills [claude]
+  └ datarobot-model-deployment              plugin: datarobot-agent-skills [claude]
+  └ datarobot-model-explainability          plugin: datarobot-agent-skills [claude]
+  └ datarobot-model-monitoring              plugin: datarobot-agent-skills [claude]
+  └ datarobot-model-training                plugin: datarobot-agent-skills [claude]
+  └ datarobot-predictions                   plugin: datarobot-agent-skills [claude]
+  └ datarobot-setup                         plugin: datarobot-agent-skills [claude]
+  └ datarobot-workload-api                  plugin: datarobot-agent-skills [claude]
+  └ fleet-delegation                        plugin: fleet [claude]
+  └ dispatch                                plugin: fleet [claude]
+  └ fleet-init                              plugin: fleet [claude]
+  └ fleet-status                            plugin: fleet [claude]
+  └ frontend-design                         plugin: frontend-design [claude]
+  └ hf-cli                                  plugin: huggingface-skills [claude]
+  └ hf-cloud-aws-context-discovery          plugin: huggingface-skills [claude]
+  └ hf-cloud-python-env-setup               plugin: huggingface-skills [claude]
+  └ hf-cloud-sagemaker-deployment-planner   plugin: huggingface-skills [claude]
+  └ hf-cloud-sagemaker-iam-preflight        plugin: huggingface-skills [claude]
+  └ hf-cloud-sagemaker-production-defaults  plugin: huggingface-skills [claude]
+  └ hf-cloud-serving-image-selection        plugin: huggingface-skills [claude]
+  └ hf-mem                                  plugin: huggingface-skills [claude]
+  └ huggingface-best                        plugin: huggingface-skills [claude]
+  └ huggingface-community-evals             plugin: huggingface-skills [claude]
+  └ huggingface-datasets                    plugin: huggingface-skills [claude]
+  └ huggingface-gradio                      plugin: huggingface-skills [claude]
+  └ huggingface-llm-trainer                 plugin: huggingface-skills [claude]
+  └ huggingface-local-models                plugin: huggingface-skills [claude]
+  └ huggingface-lora-space-builder          plugin: huggingface-skills [claude]
+  └ huggingface-paper-publisher             plugin: huggingface-skills [claude]
+  └ huggingface-papers                      plugin: huggingface-skills [claude]
+  └ huggingface-spaces                      plugin: huggingface-skills [claude]
+  └ huggingface-tool-builder                plugin: huggingface-skills [claude]
+  └ huggingface-trackio                     plugin: huggingface-skills [claude]
+  └ huggingface-vision-trainer              plugin: huggingface-skills [claude]
+  └ huggingface-zerogpu                     plugin: huggingface-skills [claude]
+  └ train-sentence-transformers             plugin: huggingface-skills [claude]
+  └ transformers-js                         plugin: huggingface-skills [claude]
+  └ trl-training                            plugin: huggingface-skills [claude]
+  └ netlify-access-control                  plugin: netlify-skills [claude]
+  └ netlify-agent-runner                    plugin: netlify-skills [claude]
+  └ netlify-ai-gateway                      plugin: netlify-skills [claude]
+  └ netlify-blobs                           plugin: netlify-skills [claude]
+  └ netlify-caching                         plugin: netlify-skills [claude]
+  └ netlify-config                          plugin: netlify-skills [claude]
+  └ netlify-database                        plugin: netlify-skills [claude]
+  └ netlify-deploy                          plugin: netlify-skills [claude]
+  └ netlify-edge-functions                  plugin: netlify-skills [claude]
+  └ netlify-forms                           plugin: netlify-skills [claude]
+  └ netlify-frameworks                      plugin: netlify-skills [claude]
+  └ netlify-functions                       plugin: netlify-skills [claude]
+  └ netlify-identity                        plugin: netlify-skills [claude]
+  └ netlify-image-cdn                       plugin: netlify-skills [claude]
+  └ netlify-mcp-servers                     plugin: netlify-skills [claude]
+  └ output-build-workflow                   plugin: outputai [claude]
+  └ output-credentials-edit                 plugin: outputai [claude]
+  └ output-credentials-env-vars             plugin: outputai [claude]
+  └ output-credentials-init                 plugin: outputai [claude]
+  └ output-debug-workflow                   plugin: outputai [claude]
+  └ output-dev-agent-class                  plugin: outputai [claude]
+  └ output-dev-code-style                   plugin: outputai [claude]
+  └ output-dev-create-skeleton              plugin: outputai [claude]
+  └ output-dev-credentials                  plugin: outputai [claude]
+  └ output-dev-eval-testing                 plugin: outputai [claude]
+  └ output-dev-evaluator-function           plugin: outputai [claude]
+  └ output-dev-folder-structure             plugin: outputai [claude]
+  └ output-dev-http-client-create           plugin: outputai [claude]
+  └ output-dev-model-selection              plugin: outputai [claude]
+  └ output-dev-prompt-file                  plugin: outputai [claude]
+  └ output-dev-scenario-file                plugin: outputai [claude]
+  └ output-dev-skill-file                   plugin: outputai [claude]
+  └ output-dev-step-function                plugin: outputai [claude]
+  └ output-dev-types-file                   plugin: outputai [claude]
+  └ output-dev-upgrade-prompt-models        plugin: outputai [claude]
+  └ output-dev-workflow-cost                plugin: outputai [claude]
+  └ output-dev-workflow-function            plugin: outputai [claude]
+  └ output-error-direct-io                  plugin: outputai [claude]
+  └ output-error-http-client                plugin: outputai [claude]
+  └ output-error-missing-schemas            plugin: outputai [claude]
+  └ output-error-nondeterminism             plugin: outputai [claude]
+  └ output-error-try-catch                  plugin: outputai [claude]
+  └ output-error-zod-import                 plugin: outputai [claude]
+  └ output-eval-audit                       plugin: outputai [claude]
+  └ output-eval-dataset-design              plugin: outputai [claude]
+  └ output-eval-error-analysis              plugin: outputai [claude]
+  └ output-eval-judge-prompt                plugin: outputai [claude]
+  └ output-eval-validate-judge              plugin: outputai [claude]
+  └ output-meta-post-flight                 plugin: outputai [claude]
+  └ output-meta-pre-flight                  plugin: outputai [claude]
+  └ output-meta-project-context             plugin: outputai [claude]
+  └ output-migrate                          plugin: outputai [claude]
+  └ output-plan-workflow                    plugin: outputai [claude]
+  └ output-services-check                   plugin: outputai [claude]
+  └ output-workflow-list                    plugin: outputai [claude]
+  └ output-workflow-reset                   plugin: outputai [claude]
+  └ output-workflow-result                  plugin: outputai [claude]
+  └ output-workflow-run                     plugin: outputai [claude]
+  └ output-workflow-runs-list               plugin: outputai [claude]
+  └ output-workflow-start                   plugin: outputai [claude]
+  └ output-workflow-status                  plugin: outputai [claude]
+  └ output-workflow-stop                    plugin: outputai [claude]
+  └ output-workflow-trace                   plugin: outputai [claude]
+  └ output-workflow-trace-file              plugin: outputai [claude]
+  └ playground                              plugin: playground [claude]
+  └ review-pr                               plugin: pr-review-toolkit [claude]
+  └ supabase                                plugin: supabase [claude]
+  └ supabase-postgres-best-practices        plugin: supabase [claude]
+  └ brainstorming                           plugin: superpowers [claude]
+  └ diagnosing-superpowers                  plugin: superpowers [claude]
+  └ dispatching-parallel-agents             plugin: superpowers [claude]
+  └ executing-plans                         plugin: superpowers [claude]
+  └ finishing-a-development-branch          plugin: superpowers [claude]
+  └ receiving-code-review                   plugin: superpowers [claude]
+  └ requesting-code-review                  plugin: superpowers [claude]
+  └ subagent-driven-development             plugin: superpowers [claude]
+  └ systematic-debugging                    plugin: superpowers [claude]
+  └ test-driven-development                 plugin: superpowers [claude]
+  └ using-git-worktrees                     plugin: superpowers [claude]
+  └ using-superpowers                       plugin: superpowers [claude]
+  └ verification-before-completion          plugin: superpowers [claude]
+  └ writing-plans                           plugin: superpowers [claude]
+  └ writing-skills                          plugin: superpowers [claude]
+  └ access-protected-vercel-deployment      plugin: vercel [claude]
+  └ ai-gateway                              plugin: vercel [claude]
+  └ ai-sdk                                  plugin: vercel [claude]
+  └ ai-sdk                                  plugin: vercel [claude]
+  └ auth                                    plugin: vercel [claude]
+  └ bootstrap                               plugin: vercel [claude]
+  └ botid                                   plugin: vercel [claude]
+  └ build-agents                            plugin: vercel [claude]
+  └ cdn-caching                             plugin: vercel [claude]
+  └ chat-sdk                                plugin: vercel [claude]
+  └ client-side-security                    plugin: vercel [claude]
+  └ create-a-backend                        plugin: vercel [claude]
+  └ custom-metrics                          plugin: vercel [claude]
+  └ daemons                                 plugin: vercel [claude]
+  └ deployments-cicd                        plugin: vercel [claude]
+  └ domains                                 plugin: vercel [claude]
+  └ env-vars                                plugin: vercel [claude]
+  └ eve                                     plugin: vercel [claude]
+  └ flags-sdk                               plugin: vercel [claude]
+  └ is-agentic                              plugin: vercel [claude]
+  └ knowledge-update                        plugin: vercel [claude]
+  └ marketplace                             plugin: vercel [claude] [collides with /marketplace → /vercel:marketplace]
+  └ microfrontends                          plugin: vercel [claude]
+  └ offload-to-sandbox                      plugin: vercel [claude]
+  └ queues                                  plugin: vercel [claude]
+  └ react-best-practices                    plugin: vercel [claude]
+  └ routing-middleware                      plugin: vercel [claude]
+  └ runtime-cache                           plugin: vercel [claude]
+  └ vercel-agent                            plugin: vercel [claude]
+  └ vercel-cli                              plugin: vercel [claude]
+  └ vercel-connect                          plugin: vercel [claude]
+  └ vercel-firewall                         plugin: vercel [claude]
+  └ vercel-flags                            plugin: vercel [claude]
+  └ vercel-functions                        plugin: vercel [claude]
+  └ vercel-sandbox                          plugin: vercel [claude]
+  └ vercel-schedules                        plugin: vercel [claude]
+  └ vercel-services                         plugin: vercel [claude]
+  └ vercel-storage                          plugin: vercel [claude]
+  └ vercel-tracing                          plugin: vercel [claude]
+  └ verification                            plugin: vercel [claude]
+  └ workflow                                plugin: vercel [claude] [collides with /workflow → /vercel:workflow]
+
+  Agents (19)
+  └ general-purpose                         builtin
+  └ explore                                 builtin
+  └ plan                                    builtin
+  └ impeccable-asset-producer               user
+  └ impeccable-documenter                   user
+  └ impeccable-finish-reviewer              user
+  └ impeccable-manual-edit-applier          user
+  └ code-simplifier:code-simplifier         plugin: code-simplifier
+  └ codex:codex-rescue                      plugin: codex
+  └ outputai:workflow-context-fetcher       plugin: outputai
+  └ outputai:workflow-debugger              plugin: outputai
+  └ outputai:workflow-planner               plugin: outputai
+  └ outputai:workflow-prompt-writer         plugin: outputai
+  └ outputai:workflow-quality               plugin: outputai
+  └ pr-review-toolkit:code-reviewer         plugin: pr-review-toolkit
+  └ pr-review-toolkit:code-simplifier       plugin: pr-review-toolkit
+  └ pr-review-toolkit:comment-analyzer      plugin: pr-review-toolkit
+  └ pr-review-toolkit:pr-test-analyzer      plugin: pr-review-toolkit
+  └ pr-review-toolkit:type-design-analyzer  plugin: pr-review-toolkit
+
+  Plugins (22)
+  └ chrome-devtools-mcp (user, enabled)     7 skills
+  └ code-simplifier (user, enabled)         1 agents
+  └ codex (user, enabled)                   3 skills, 1 agents, hooks
+  └ context7 (user, enabled)                1 MCPs
+  └ convex (user, disabled)                 17 skills, hooks, 1 MCPs
+  └ datarobot-agent-skills (user, enabled)  18 skills
+  └ fleet (user, enabled)                   1 skills
+  └ frontend-design (user, enabled)         1 skills
+  └ github (user, enabled)                  -
+  └ gitlab (user, enabled)                  -
+  └ huggingface-skills (user, enabled)      25 skills, 1 MCPs
+  └ keel (user, disabled)                   7 skills, hooks
+  └ netlify-skills (user, enabled)          15 skills, 1 MCPs
+  └ outputai (user, enabled)                49 skills, 5 agents, hooks
+  └ playground (user, enabled)              1 skills
+  └ playwright (user, enabled)              -
+  └ pr-review-toolkit (user, enabled)       6 agents
+  └ pyright-lsp (user, enabled)             -
+  └ supabase (user, enabled)                2 skills, 1 MCPs
+  └ superpowers (user, enabled)             15 skills, hooks
+  └ typescript-lsp (user, enabled)          -
+  └ vercel (user, enabled)                  41 skills, hooks, 1 MCPs
+
+  Marketplaces (None)
+
+  MCP Servers (9)
+  └ context7 (http)            plugin: context7
+  └ huggingface-skills (http)  plugin: huggingface-skills
+  └ netlify (http)             plugin: netlify-skills
+  └ supabase (http)            plugin: supabase
+  └ vercel (http)              plugin: vercel
+  └ blender (stdio)            ~/.claude.json [claude]
+  └ rea (stdio)                ~/.claude.json [claude]
+  └ cadcraft-live (stdio)      ~/.claude.json [claude]
+  └ cadcraft (stdio)           ~/.claude.json [claude]
+
+  LSP Servers (2)
+  └ pyright (pyright-langserver --stdio)             plugin: pyright-lsp
+  └ typescript (typescript-language-server --stdio)  plugin: typescript-lsp
+
+  Hooks (21)
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command matcher=Edit|Write  user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command matcher=*           user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ command                     user [an interactive session waits for folder trust]
+  └ file                        plugin: codex [an interactive session waits for folder trust]
+  └ file                        plugin: outputai [an interactive session waits for folder trust]
+  └ file                        plugin: superpowers [an interactive session waits for folder trust]
+  └ file                        plugin: vercel [an interactive session waits for folder trust]
+
+  Hook Load Errors
+  └ 3 error(s)
+    └ hook settings:session_start[0].hooks[0] in <HOME>\.claude\settings.json: field 'statusMessage' is not supported, so the hook runs without it
+    └ hook settings:post_tool_use[1].hooks[0] in <HOME>\.claude\settings.json: field 'statusMessage' is not supported, so the hook runs without it
+    └ hook settings:stop[1].hooks[0] in <HOME>\.claude\settings.json: field 'statusMessage' is not supported, so the hook runs without it
+
+  Config Sources
+  └ User: <HOME>\.grok\config.toml
+  └ Project: (none)
+
+  Experiments (None)
+
+  Harness Compatibility
+  └ cursor
+    └ skills     on   (default)
+    └ rules      on   (default)
+    └ agents     on   (default)
+    └ mcps       on   (default)
+    └ hooks      on   (default)
+    └ sessions   on   (default)
+  └ claude
+    └ skills     on   (default)
+    └ rules      on   (default)
+    └ agents     on   (default)
+    └ mcps       on   (default)
+    └ hooks      on   (default)
+    └ sessions   on   (default)
+  └ codex
+    └ sessions   on   (default)
+

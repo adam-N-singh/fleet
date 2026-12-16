@@ -1,0 +1,15 @@
+{
+  "mode": "shared",
+  "params": {
+    "clientInfo": {
+      "name": "fleet-probe",
+      "version": "0"
+    }
+  },
+  "result": {
+    "userAgent": "fleet-probe/0.165.0 (Windows 10.0.26300; x86_64) xterm-256color (fleet-probe; 0)",
+    "codexHome": "<HOME>\\.codex",
+    "platformFamily": "windows",
+    "platformOs": "windows"
+  }
+}

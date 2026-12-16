@@ -8,3 +8,4 @@
 
 # Extension-less stub CLIs are bash scripts too
 tests/stubs/* text eol=lf
+*.cmd text eol=lf

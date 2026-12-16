@@ -38,11 +38,42 @@ Then:
    Do not add providers the user doesn't have access to — an aspirational
    registry causes failed dispatches, not capability.
 
+   **Inspect what is really installed.** Run
+   `${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd inspect --all --refresh`
+   (it works from bash and cmd.exe) and summarize the result for the user:
+   per harness, the models with their reasoning efforts, the tool, skill, MCP,
+   plugin and hook counts, and login state and quota. Use it to ground the
+   interview below: offer only models and efforts the inspection shows, and
+   flag any harness that is not logged in. If a harness cannot be inspected,
+   say so and carry on without that data; do not invent it.
+
+   **Live workers.** Codex and Grok can run as *live* workers that
+   Claude Code can steer and message. For these two adapters:
+   - Set `"live": true` on the `codex` provider entry (when the user has
+     Codex).
+   - If the `grok` CLI is present (`command -v grok`) and the registry has no
+     `grok` entry yet, add one with `"adapter": "grok"` and `"live": true`,
+     modelled on the `grok` entry in `providers.example.json`. Leave its
+     `enabled` to what the user wants; do not enable what they have no login
+     for.
+   - For each live provider, **ask the user** for its `default_effort` (one of
+     the efforts the inspection listed for its model, or empty for the CLI's
+     default), and offer, as optional, an `effort_by_task_type` map (for
+     example `{"review": "high", "mechanical": "low"}`). Never pick an effort
+     for them.
+
 2. **Research current facts with web search.** For each provider the user has:
    current model names, per-token pricing for API access, context windows, and
    any notable recent strengths/weaknesses. Model names and prices change
    monthly — never write these from memory. Date-stamp findings in each
    provider's `notes` field (e.g. "pricing verified 2026-07").
+   For each live provider, also research benchmark evidence for the models the
+   user will use and record it in that provider's `benchmarks` list as objects
+   `{"model": "...", "note": "...", "source": "<url>", "date": "YYYY-MM-DD"}`
+   (all four are strings and `date` must be an ISO date: today's date for what
+   you just read). Cite only what you actually found; skip a model rather than
+   fill the field from memory. The fit-check (`fleet.py recommend`) shows these
+   entries with their dates, so stale ones are visible.
    Also research the **supervisor's own model rates** — the current API list
    price of the model this session runs on, including cache read/write rates —
    and record them in the top-level `supervisor` block (see
@@ -59,8 +90,19 @@ Then:
    `routing.prefer_order`. Costs: `flat` for subscriptions/free tiers,
    `per_token` with researched prices for API, `free` for local.
 
-4. **Show the draft to the user for correction before writing the file.**
-   Their lived experience of these models outranks anything you researched.
+   Ask the user whether the **Claude subagent models** they delegate to
+   (the cheaper models you can hand work to inside Claude Code, e.g. haiku or
+   sonnet) should be listed in `supervisor.subagent_models` (a list of model
+   name strings, inside the top-level `supervisor` block). Add the field only
+   if they say yes, with the names they give.
+
+4. **Show the draft to the user for correction before writing the file, and
+   write nothing until they say yes.** This covers every registry change: new
+   entries, `live`, `default_effort`, `effort_by_task_type`, `benchmarks` and
+   `supervisor.subagent_models`, as well as edits to existing entries. Show a
+   concise diff or summary of exactly what will change and ask for approval;
+   if they decline or correct something, revise and ask again. Their lived
+   experience of these models outranks anything you researched.
    After writing, run
    `python3 ${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/registry.py validate`
    and fix any problems.

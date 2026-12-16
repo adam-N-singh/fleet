@@ -14,6 +14,11 @@
 #   ./install.sh --dir <path>  -> <path>/fleet-delegation (any other agent)
 #   Add --project to install into the current repo's skills dir instead of
 #   the user-level dir (claude: .claude/skills, codex/others: .agents/skills).
+#   Add --codex-mcp to also register the fleet MCP server in ~/.codex/config.toml
+#   (appended only when [mcp_servers.fleet] is absent, after writing
+#   config.toml.bak-<timestamp>; without the flag Codex config is never
+#   touched). The fleet server lists tools only for fleet-launched workers or
+#   with an explicit FLEET_AGENT.
 #
 # Auto-detect prefers the full Claude Code plugin (adds /dispatch,
 # /fleet-status, /fleet-init) when the claude CLI is available, falling back
@@ -37,12 +42,13 @@ if [[ -z "$HERE" || ! -d "$HERE/skills/fleet-delegation" ]]; then
 fi
 SRC="$HERE/skills/fleet-delegation"
 
-TARGETS=() PROJECT="no" DEST_BASE=""
+TARGETS=() PROJECT="no" DEST_BASE="" CODEX_MCP="no" LAST_DEST="" CODEX_DEST=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     claude|codex|gemini|antigravity) TARGETS+=("$1"); shift ;;
     --dir) DEST_BASE="$2"; TARGETS+=("dir"); shift 2 ;;
     --project) PROJECT="yes"; shift ;;
+    --codex-mcp) CODEX_MCP="yes"; shift ;;
     -h|--help) grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -54,6 +60,7 @@ install_to() {  # $1 = destination skills dir
   rm -rf "$dest"
   cp -R "$SRC" "$dest"
   chmod +x "$dest"/scripts/*.sh "$dest"/scripts/*.py "$dest"/scripts/adapters/*.sh 2>/dev/null || true
+  LAST_DEST="$dest"
   echo "INSTALLED $dest"
 }
 
@@ -104,13 +111,38 @@ for TARGET in "${TARGETS[@]}"; do
         install_to ".agents/skills"
       else
         case "$TARGET" in
-          codex)       install_to "$HOME/.codex/skills" ;;
+          codex)       install_to "$HOME/.codex/skills"; CODEX_DEST="$LAST_DEST" ;;
           gemini)      install_to "$HOME/.gemini/skills" ;;
           antigravity) install_to "$HOME/.gemini/antigravity/skills" ;;
         esac
       fi ;;
   esac
 done
+
+# Opt-in: register the fleet MCP server with Codex. fleet.py is the one in the
+# installed skill copy (the Codex one if there is one; else the last copy made;
+# else a copy is made under ~/.codex/skills, since the plugin's own location
+# is not a stable path to hand to Codex).
+if [[ "$CODEX_MCP" == "yes" ]]; then
+  [[ -n "$CODEX_DEST" ]] || CODEX_DEST="$LAST_DEST"
+  [[ -n "$CODEX_DEST" ]] || { install_to "$HOME/.codex/skills"; CODEX_DEST="$LAST_DEST"; }
+  # shellcheck source=skills/fleet-delegation/scripts/lib/python.sh
+  source "$SRC/scripts/lib/python.sh"
+  fleet_resolve_python || { echo "ERROR: --codex-mcp needs Python >= 3.10" >&2; exit 1; }
+  # PY may be two words ("py -3"), so it is expanded unquoted below.
+  # shellcheck disable=SC2086
+  PY_EXE="$($PY -c 'import sys; print(sys.executable)' | tr -d '\r')"
+  # --project and a relative --dir install under the cwd; the global Codex
+  # config needs an absolute path.
+  CODEX_DEST="$(cd "$CODEX_DEST" && pwd)"
+  FLEET_PY="$CODEX_DEST/scripts/fleet.py"
+  if [[ "${OS:-}" == "Windows_NT" ]] && command -v cygpath >/dev/null 2>&1; then
+    FLEET_PY="$(cygpath -w "$FLEET_PY")"
+  fi
+  # shellcheck disable=SC2086
+  $PY "$SRC/scripts/install_codex_mcp.py" --python "$PY_EXE" --fleet-py "$FLEET_PY" \
+    || { echo "ERROR: could not update ~/.codex/config.toml" >&2; exit 1; }
+fi
 
 echo ""
 echo "Next steps:"

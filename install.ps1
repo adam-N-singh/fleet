@@ -12,6 +12,11 @@
 #   .\install.ps1 -Dir <path>     -> <path>\fleet-delegation (any other agent)
 #   Add -Project to install into the current repo's skills dir instead
 #   (claude: .claude\skills, codex/others: .agents\skills).
+#   Add -CodexMcp to also register the fleet MCP server in ~\.codex\config.toml
+#   (appended only when [mcp_servers.fleet] is absent, after writing
+#   config.toml.bak-<timestamp>; without the flag Codex config is never
+#   touched). The fleet server lists tools only for fleet-launched workers or
+#   with an explicit FLEET_AGENT.
 #
 # Auto-detect prefers the full Claude Code plugin (adds /dispatch,
 # /fleet-status, /fleet-init) when the claude CLI is available, falling back
@@ -29,7 +34,8 @@ param(
     [Parameter(Position = 0)]
     [string]$Target,
     [string]$Dir,
-    [switch]$Project
+    [switch]$Project,
+    [switch]$CodexMcp
 )
 
 $ErrorActionPreference = "Stop"
@@ -69,7 +75,31 @@ function Install-Skill([string]$DestBase) {
     New-Item -ItemType Directory -Force -Path $DestBase | Out-Null
     if (Test-Path $Dest) { Remove-Item -Recurse -Force $Dest }
     Copy-Item -Recurse -Force $Src $Dest
+    $script:LastDest = $Dest
     Write-Host "INSTALLED $Dest"
+}
+
+# The absolute sys.executable of a working Python >= 3.10, or $null. Tries
+# FLEET_PYTHON, python3, python, then "py -3" (each only if it really runs:
+# Windows ships Microsoft Store stubs with those names that fail when run).
+function Get-FleetPython {
+    $cands = @()
+    if ($env:FLEET_PYTHON) { $cands += ,@($env:FLEET_PYTHON) }
+    $cands += ,@("python3"), @("python"), @("py", "-3")
+    foreach ($c in $cands) {
+        $exe = $c[0]
+        $pre = @()
+        if ($c.Count -gt 1) { $pre = $c[1..($c.Count - 1)] }
+        if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
+        try {
+            $out = & $exe @pre -c "import sys; print(sys.executable if sys.version_info >= (3,10) else '')" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $out) {
+                $p = ("$out").Trim()
+                if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+            }
+        } catch {}
+    }
+    return $null
 }
 
 function Install-ClaudePlugin {
@@ -97,6 +127,8 @@ function Install-ClaudePlugin {
 # Auto-detect when no target was given.
 $Targets = @()
 $Auto = $false
+$script:LastDest = ""
+$CodexDest = ""
 if ($Dir) {
     $Targets += "dir"
 } elseif ($Target) {
@@ -135,9 +167,30 @@ foreach ($T in $Targets) {
                     "antigravity" { Join-Path $HOME ".gemini\antigravity\skills" }
                 }
                 Install-Skill $Base
+                if ($T -eq "codex") { $CodexDest = $script:LastDest }
             }
         }
     }
+}
+
+# Opt-in: register the fleet MCP server with Codex. fleet.py is the one in the
+# installed skill copy (the Codex one if there is one; else the last copy made;
+# else a copy is made under ~\.codex\skills, since the plugin's own location is
+# not a stable path to hand to Codex).
+if ($CodexMcp) {
+    if (-not $CodexDest) { $CodexDest = $script:LastDest }
+    if (-not $CodexDest) {
+        Install-Skill (Join-Path $HOME ".codex\skills")
+        $CodexDest = $script:LastDest
+    }
+    $PyExe = Get-FleetPython
+    if (-not $PyExe) { Write-Error "-CodexMcp needs Python >= 3.10 (tried FLEET_PYTHON, python3, python, py -3)" }
+    # -Project and a relative -Dir install under the cwd; the global Codex
+    # config needs an absolute path.
+    $CodexDest = (Resolve-Path -LiteralPath $CodexDest).ProviderPath
+    $FleetPy = Join-Path $CodexDest "scripts\fleet.py"
+    & $PyExe (Join-Path $Src "scripts\install_codex_mcp.py") --python $PyExe --fleet-py $FleetPy
+    if ($LASTEXITCODE -ne 0) { Write-Error "could not update ~\.codex\config.toml" }
 }
 
 Write-Host ""

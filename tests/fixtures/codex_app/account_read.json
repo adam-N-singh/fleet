@@ -1,0 +1,19 @@
+{
+  "method": "account/read",
+  "params": {
+    "refreshToken": false
+  },
+  "result": {
+    "account": {
+      "type": "chatgpt",
+      "email": "<scrubbed>",
+      "planType": "plus"
+    },
+    "requiresOpenaiAuth": true,
+    "workspaceRouting": {
+      "chatgptAccountId": "<scrubbed>",
+      "backendOrigin": "https://chatgpt.com",
+      "accountRoutingOverride": "NO_CONSTRAINT"
+    }
+  }
+}
