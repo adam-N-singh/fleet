@@ -32,6 +32,7 @@ import fake_codex_app as f
 
 FLAG = os.environ.get("FAKE_UPSTREAM_FLAG")
 ONLY_RESUME = os.environ.get("FAKE_ONLY_RESUME") == "1"
+SLOW_RESUME = float(os.environ.get("FAKE_SLOW_RESUME") or 0)
 orig_handle, orig_after_open = f.Server.handle, f.Server.after_open
 
 
@@ -39,6 +40,8 @@ def handle(self, mid, method, params):
     self.last_method = method
     if getattr(self, "muted", False):
         return                      # logged by serve(), never answered
+    if method == "thread/resume" and SLOW_RESUME:
+        time.sleep(SLOW_RESUME)     # logged already: a test can act while the driver waits
     if method == "thread/loaded/list":   # the probe; the stub does not serve it
         self.result(mid, {"data": [self.thread_id], "nextCursor": None})
         return
@@ -90,7 +93,7 @@ def rc(tmp_path, monkeypatch):
     wrapper.write_text(WRAPPER, encoding="utf-8")
     monkeypatch.setenv("FLEET_CLI_CODEX", json.dumps([sys.executable, str(wrapper)]))
     for var in ("FLEET_CODEX_MODE", "FAKE_CODEX_DAEMON", "FAKE_CODEX_PROXY", "FAKE_CODEX_FAIL",
-                "FAKE_CODEX_SCRIPT", "FAKE_ONLY_RESUME"):
+                "FAKE_CODEX_SCRIPT", "FAKE_ONLY_RESUME", "FAKE_SLOW_RESUME"):
         monkeypatch.delenv(var, raising=False)
     log, env_log, flag = tmp_path / "req.jsonl", tmp_path / "env.jsonl", tmp_path / "upstream.flag"
     monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
@@ -271,8 +274,67 @@ def test_failed_thread_resume_kills_the_driver_and_names_the_step(rc, monkeypatc
     assert not d.running
     with pytest.raises(DriverError):
         d.start_turn("again")
-    assert any(e["type"] == "system" and e["data"].get("exited") for e in ev.items)   # the death path ran
+    # dead as the reconnect fails; the death path (teardown, the exit event) follows on the processor
+    assert wait_until(lambda: any(e["type"] == "system" and e["data"].get("exited") for e in ev.items), 10)   # the death path ran
     assert not any(_back(e) for e in ev.items)
+
+
+def test_a_turn_waiting_out_a_failed_resume_is_refused_not_sent(rc, monkeypatch):
+    # A start_turn blocked on the lock during the reconnect gets it as soon as
+    # the failed reconnect lets go, before the death path runs. The thread was
+    # never resumed on the new connection, so the turn must be refused there.
+    d, ev = rc.make()
+    d.open()
+    late = []
+    lost = d._upstream_lost
+
+    def upstream_lost(peer, why):
+        ok = lost(peer, why)
+        if not ok:   # the moment the lock is free again
+            try:
+                late.append(d.start_turn("late"))
+            except DriverError as e:
+                late.append(e)
+        return ok
+
+    monkeypatch.setattr(d, "_upstream_lost", upstream_lost)
+    monkeypatch.setenv("FAKE_CODEX_FAIL", "thread/resume")
+    rc.upstream("mute")
+    assert wait_until(lambda: late, 40)
+    assert isinstance(late[0], DriverError), f"turn/start went out: {late[0]!r}"
+    assert rc.requests("turn/start") == []
+
+
+def test_close_during_a_reconnect_reports_no_failure(rc, monkeypatch):
+    # close() tears the new connection down while the reconnect waits on its
+    # thread/resume. That resume fails because we are closing, not because the
+    # daemon is gone: nothing to report.
+    d, ev = rc.make()
+    d.open()
+    monkeypatch.setenv("FAKE_SLOW_RESUME", "3")
+    rc.upstream("mute")
+    assert wait_until(lambda: rc.requests("thread/resume"), 40)
+    d.close()
+    assert wait_until(lambda: _probe_threads() == [], 10)
+    assert not [e for e in ev.items if "could not reconnect" in e["text"]]
+
+
+def test_an_unexpected_error_in_the_reconnect_ends_the_worker_and_says_so(rc, monkeypatch):
+    # Anything the reconnect does not expect (here kill_tree failing) must take
+    # the death path with its reason, not end the probe thread silently.
+    d, ev = rc.make()
+    d.open()
+
+    def broken_kill_tree(proc):
+        raise OSError("taskkill is not there")
+
+    monkeypatch.setattr(codex_mod, "kill_tree", broken_kill_tree)
+    rc.upstream("mute")
+    _, err = ev.wait("error", timeout=20)
+    assert "could not reconnect" in err["text"] and "taskkill is not there" in err["text"]
+    assert err["data"]["exited"] is True
+    assert wait_until(lambda: not d.alive, 10)
+    assert wait_until(lambda: any(e["type"] == "system" and e["data"].get("exited") for e in ev.items), 10)   # the death path ran
 
 
 def test_failed_daemon_start_kills_the_driver_and_names_the_step(rc, monkeypatch):
@@ -283,7 +345,7 @@ def test_failed_daemon_start_kills_the_driver_and_names_the_step(rc, monkeypatch
     _, err = ev.wait("error", timeout=40)
     assert err["data"]["step"] == "daemon start" and "daemon start" in err["text"]
     assert wait_until(lambda: not d.alive, 10)
-    assert any(e["type"] == "system" and e["data"].get("exited") for e in ev.items)
+    assert wait_until(lambda: any(e["type"] == "system" and e["data"].get("exited") for e in ev.items), 10)
     assert len(rc.requests("thread/resume")) == 0
 
 

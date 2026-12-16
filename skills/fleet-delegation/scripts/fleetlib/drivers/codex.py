@@ -403,7 +403,10 @@ class CodexDriver(ProcessDriver):
                     return False
                 if peer is not self._peer:
                     return True
-                return self._reconnect(why)
+                try:
+                    return self._reconnect(why)
+                except Exception as e:  # noqa: BLE001 - the caller is the probe or watch thread: never die silently
+                    return self._reconnect_failed(self._step or "reconnect", f"{type(e).__name__}: {e}")
         finally:
             self._reconnecting = False
             self._reconnect_guard.release()
@@ -422,6 +425,7 @@ class CodexDriver(ProcessDriver):
         if tid is not None:
             msg = f"the connection to the Codex app-server was lost during turn {tid}"
             self._emit("error", msg, kind="other", code=None, message=msg, turn_id=tid, connection_lost=True, user=user)
+        self._step = "closing the lost connection"
         if self._peer is not None:
             self._peer.close()
         if self._proc is not None:
@@ -443,6 +447,13 @@ class CodexDriver(ProcessDriver):
         return True
 
     def _reconnect_failed(self, step: str, why: str) -> bool:
+        """(lock held) The reconnect failed. Dead from here on, before the lock
+        is let go: a start_turn waiting for it must not reach a thread the new
+        connection never resumed. When we are closing, close() caused the
+        failure (it tore the new connection down): nothing to report."""
+        if self._closed:
+            return True
+        self._dead = True   # the caller still sends the queue's "dead": _on_death tears down
         msg = f"could not reconnect to the Codex app-server ({step} failed: {why}); the worker is ending"
         self._emit("error", msg, kind="other", code=None, message=msg, step=step, connection_lost=True,
                    exited=True, exit_code=None)
