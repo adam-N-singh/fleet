@@ -258,11 +258,12 @@ class AntigravityDriver(ProcessDriver):
                 self._effort = value
 
     def _apply(self, model: str | None, effort: str | None) -> tuple[str, str, RpcError] | None:
-        """Set the model, then the effort (each only when given). A model
-        change resets the effort to the new model's default; with no effort
-        given, the chosen one (if any) is set again when the new model takes
-        it, else dropped. None when all took; else (config id, value tried,
-        error)."""
+        """Set the model, then the effort (each only when given). On a model
+        change agy picks the session's level itself (agy 1.5.32 keeps the
+        current one when the new model takes it); with no effort given, the
+        chosen one (if any) is set again when the new model takes it, else
+        dropped, and with none chosen a system event says what the session
+        now runs. None when all took; else (config id, value tried, error)."""
         if model:
             chosen = self._chosen
             try:
@@ -270,14 +271,18 @@ class AntigravityDriver(ProcessDriver):
             except RpcError as e:
                 return "model", model, e
             self._chosen = None
-            if not effort and chosen:
+            if not effort:
                 with self._lock:
                     levels = self._levels or []
-                    if chosen in levels:
+                    if chosen and chosen in levels:
                         effort = chosen
-                    else:
+                    elif chosen:
                         takes = f"takes {', '.join(levels)}" if levels else "takes no effort"
                         self._emit("system", f"effort {chosen} dropped: {model} {takes}", effort_dropped=chosen,
+                                   model=model, effort=self._effort)
+                    else:
+                        runs = f"it runs effort {self._effort}" if self._effort else "it takes no effort"
+                        self._emit("system", f"switched to {model}; {runs}", model_changed=True,
                                    model=model, effort=self._effort)
         if effort:
             try:

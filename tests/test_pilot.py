@@ -683,6 +683,22 @@ def test_antigravity_model_switched_but_effort_refused_state_follows_the_session
     assert "--model 'claude-sonnet-5-5' --effort 'medium'" in _agy_status(live, td)
 
 
+def test_antigravity_model_switch_without_a_chosen_effort_state_follows_the_session(live):
+    # Found live: after a model-only switch the state kept the old effort
+    # ("high" on an Orchestrator, which takes none).
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "xhigh", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    live.control(td, "set", model="claude-sonnet-5-5")     # xhigh is dropped: the session runs medium
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5" and live.state(td).effort == "medium")
+    live.control(td, "set", model="gemini-pro-orchestrator")   # no effort is chosen any more
+    assert wait_until(lambda: live.state(td).model == "gemini-pro-orchestrator" and live.state(td).effort == "")
+    live.control(td, "set", model="claude-opus-5-5")
+    assert wait_until(lambda: live.state(td).model == "claude-opus-5-5" and live.state(td).effort == "medium")
+    assert live.state(td).effort_source == "cli default"
+    assert "--model 'claude-opus-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
 def test_antigravity_mcp_name_clash_warns(live, tmp_path):
     listing = tmp_path / "mcp_list.txt"
     listing.write_text("NAME   TYPE   STATUS   COMMAND/URL\nfleet  stdio  enabled  npx fleet-mcp\n", encoding="utf-8")

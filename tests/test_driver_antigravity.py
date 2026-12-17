@@ -354,6 +354,29 @@ def test_set_model_without_a_chosen_effort_leaves_the_new_models_default(agy):
     assert [e for e in ev.of("system") if "effort_dropped" in e["data"]] == []
 
 
+def test_set_model_without_a_chosen_effort_reports_what_the_session_runs(agy):
+    # Found live: with no effort chosen the switch sends only the model, and
+    # the session's level (agy's pick for the new model) must still be reported.
+    d, ev = agy.make()
+    d.open()
+    assert d.set_model("claude-sonnet-5-5", None) is True
+    (changed,) = [e for e in ev.of("system") if e["data"].get("model_changed")]
+    assert changed["text"] == "switched to claude-sonnet-5-5; it runs effort medium"
+    assert changed["data"]["model"] == "claude-sonnet-5-5" and changed["data"]["effort"] == "medium"
+    assert d.set_model("gemini-pro-orchestrator", None) is True
+    last = [e for e in ev.of("system") if e["data"].get("model_changed")][-1]
+    assert last["text"] == "switched to gemini-pro-orchestrator; it takes no effort"
+    assert last["data"]["model"] == "gemini-pro-orchestrator" and last["data"]["effort"] is None
+
+
+def test_set_model_with_an_effort_reports_no_extra_switch_event(agy):
+    d, ev = agy.make(model="gemini-4-neon", effort="low")
+    d.open()
+    assert d.set_model("gemini-4-carbon", None) is True       # the chosen low is set again
+    assert d.set_model("claude-opus-5-5", "high") is True     # an explicit effort
+    assert [e for e in ev.of("system") if e["data"].get("model_changed")] == []
+
+
 def test_set_model_carries_an_effort_set_later(agy):
     d, ev = agy.make()
     d.open()

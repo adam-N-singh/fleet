@@ -319,12 +319,13 @@ tested on `agy` 1.5.32. What is specific to it:
   the Orchestrator models take none. `fleet inspect antigravity` lists each
   model's levels and default. An effort you type that the model doesn't take is
   an error; a registry `default_effort` or `effort_by_task_type` effort that the
-  chosen model doesn't take is dropped for that start with a warning (the model's
-  own default applies), so one provider-wide default stays usable across the
+  chosen model doesn't take is dropped for that start with a warning (agy's own
+  default applies), so one provider-wide default stays usable across the
   model list. `fleet_set` changes the model and effort at once; after a model
   change, the effort you chose is re-applied if the new model takes it;
-  otherwise it is dropped (with a notice) and the model's own default applies.
-  With no effort chosen, the new model runs its own default.
+  otherwise it is dropped (with a notice) and agy picks one the model takes.
+  With no effort chosen, agy picks the level (agy 1.5.32 keeps the current one
+  when the new model takes it). Either way `fleet_who` shows what the session runs.
 - **Steer and interrupt.** A message to a running worker is a second prompt:
   Antigravity ends the first at once and carries on in the new one, in the same
   driver turn. Interrupt sends `session/cancel`. Permission requests are

@@ -329,7 +329,7 @@ model**. For Antigravity the effort is the model's thought level (e.g. Neon:
 low to xhigh; Carbon and Claude: low to high; Orchestrator models: none). An
 effort the user asked for that the model doesn't take is an error. One from the
 registry (`effort_by_task_type`, then `default_effort`) is dropped for that start
-with a warning and the model's own default applies, so say so when you see the
+with a warning and agy's own default applies, so say so when you see the
 warning. **The model list always
 comes from the harness, never from your memory; never invent ids.** Grok Build
 also lists non-xAI models (Gemini, GPT, Claude and others), but **the user's
@@ -350,7 +350,8 @@ Change them mid-session with `fleet_set(name, model?, effort?)`: it applies from
 the next turn (Grok: if the session supports model selection; otherwise it is
 reported as unsupported; Antigravity: at once, and after a model change the
 effort you chose is re-applied if the new model takes it; otherwise it is
-dropped with a notice and the model's own default applies).
+dropped with a notice and agy picks one the model takes; `fleet_who` shows the
+effort the session runs).
 
 ## Fit check
 
