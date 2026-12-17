@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 NEED_KINDS = ("mcp", "tool", "skill", "model", "context")
-NATIVE_HARNESSES = ("codex", "grok", "claude")
+NATIVE_HARNESSES = ("codex", "grok", "claude", "antigravity")
 WEEK = 7 * 86400  # the window `ledger.py usage` pacing uses
 MIN_N = 3         # below this a record is thin and counts as a neutral 0.5
 AVAILABILITY_ORDER = {"available": 0, "soft-capped": 1, "busy": 2, "cooldown": 3}
@@ -208,6 +208,19 @@ def _availability(provider: str, entry: dict, rows: list[dict], runs: Path | Non
     return "available"
 
 
+def _quota_group_note(snap: dict | None, model: str) -> str | None:
+    """Antigravity limits are shared per model group: the remaining weekly and
+    5-hour quota of the group that lists `model` (the default model when empty)."""
+    model = model or (snap or {}).get("default_model") or ""
+    for g in ((snap or {}).get("quota") or {}).get("groups") or []:
+        if model and model in (g.get("models") or []):
+            left = [f"{label} {g[key]:g}% left" for label, key in (("weekly", "weekly_remaining_percent"),
+                                                                     ("5h", "five_hour_remaining_percent"))
+                    if isinstance(g.get(key), (int, float))]
+            return f"quota ({g.get('name')}): " + ", ".join(left) if left else None
+    return None
+
+
 def _benchmark_notes(entry: dict, model: str) -> list[str]:
     out = []
     for b in entry.get("benchmarks") or []:
@@ -262,6 +275,10 @@ def gather(registry: dict, snapshots: dict[str, dict], rows: list[dict], *, task
             notes += _benchmark_notes(entry, model)
             if quota:
                 notes.append("live quota: " + ", ".join(f"{k}={v}" for k, v in sorted(quota.items())))
+            if harness == "antigravity":
+                group_note = _quota_group_note(snap, model)
+                if group_note:
+                    notes.append(group_note)
             out.append(candidate(name, harness, model, entry, snap, _cost_mode(entry), availability, notes))
 
     sup = (registry or {}).get("supervisor") or {}
