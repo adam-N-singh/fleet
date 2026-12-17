@@ -322,8 +322,9 @@ tested on `agy` 1.5.32. What is specific to it:
   chosen model doesn't take is dropped for that start with a warning (the model's
   own default applies), so one provider-wide default stays usable across the
   model list. `fleet_set` changes the model and effort at once; after a model
-  change the effort is re-applied if the new model takes it, otherwise dropped
-  with a notice.
+  change, the effort you chose is re-applied if the new model takes it;
+  otherwise it is dropped (with a notice) and the model's own default applies.
+  With no effort chosen, the new model runs its own default.
 - **Steer and interrupt.** A message to a running worker is a second prompt:
   Antigravity ends the first at once and carries on in the new one, in the same
   driver turn. Interrupt sends `session/cancel`. Permission requests are

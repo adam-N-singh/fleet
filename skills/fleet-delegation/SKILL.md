@@ -349,8 +349,8 @@ prints the resolved values and where each came from.
 Change them mid-session with `fleet_set(name, model?, effort?)`: it applies from
 the next turn (Grok: if the session supports model selection; otherwise it is
 reported as unsupported; Antigravity: at once, and after a model change the
-effort is re-applied if the new model takes it, otherwise dropped with a
-notice).
+effort you chose is re-applied if the new model takes it; otherwise it is
+dropped with a notice and the model's own default applies).
 
 ## Fit check
 

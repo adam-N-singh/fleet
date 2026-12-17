@@ -284,15 +284,16 @@ def test_set_model_to_a_model_without_the_effort_drops_it(agy):
     assert agy.configs() == [("model", "gemini-4-neon"), ("thought_level", "xhigh"), ("model", "claude-sonnet-5-5")]
     (drop,) = [e for e in ev.of("system") if "effort_dropped" in e["data"]]
     assert drop["data"]["effort_dropped"] == "xhigh" and drop["data"]["model"] == "claude-sonnet-5-5"
+    assert drop["data"]["effort"] == "medium"     # what the session now runs
     assert drop["text"] == "effort xhigh dropped: claude-sonnet-5-5 takes low, medium, high"
     d.start_turn("hi")
     ev.wait("turn_completed")
     started = ev.of("turn_started")[0]["data"]
     assert started["model"] == "claude-sonnet-5-5" and started["effort"] == "medium"
+    # the drop left no chosen effort: the next switch carries nothing and drops nothing
     assert d.set_model("gemini-pro-orchestrator", None) is True
-    drops = [e for e in ev.of("system") if "effort_dropped" in e["data"]]
-    assert drops[-1]["text"] == "effort medium dropped: gemini-pro-orchestrator takes no effort"
-    assert agy.configs()[-1] == ("model", "gemini-pro-orchestrator")
+    assert [e for e in ev.of("system") if "effort_dropped" in e["data"]] == [drop]
+    assert agy.configs()[3:] == [("model", "gemini-pro-orchestrator")]
 
 
 def test_set_model_reapplies_an_effort_the_new_model_takes(agy):
@@ -301,6 +302,42 @@ def test_set_model_reapplies_an_effort_the_new_model_takes(agy):
     assert d.set_model("gemini-4-carbon", None) is True
     assert agy.configs()[2:] == [("model", "gemini-4-carbon"), ("thought_level", "low")]
     assert [e for e in ev.of("system") if "effort_dropped" in e["data"]] == []
+
+
+def test_set_model_without_a_chosen_effort_leaves_the_new_models_default(agy):
+    d, ev = agy.make()          # no effort chosen: the session's initial default is no choice
+    d.open()
+    assert d.set_model("claude-sonnet-5-5", None) is True
+    assert agy.configs() == [("model", "claude-sonnet-5-5")]
+    assert [e for e in ev.of("system") if "effort_dropped" in e["data"]] == []
+    d.start_turn("hi")
+    ev.wait("turn_completed")
+    started = ev.of("turn_started")[0]["data"]
+    assert started["model"] == "claude-sonnet-5-5" and started["effort"] == "medium"
+    assert d.set_model("gemini-pro-orchestrator", None) is True
+    assert [e for e in ev.of("system") if "effort_dropped" in e["data"]] == []
+
+
+def test_set_model_carries_an_effort_set_later(agy):
+    d, ev = agy.make()
+    d.open()
+    assert d.set_model(None, "low") is True
+    assert d.set_model("claude-opus-5-5", None) is True
+    assert agy.configs() == [("thought_level", "low"), ("model", "claude-opus-5-5"), ("thought_level", "low")]
+
+
+def test_set_model_switched_but_effort_refused_says_the_model_changed(agy):
+    d, ev = agy.make(model="gemini-4-neon", effort="low")
+    d.open()
+    assert d.set_model("claude-sonnet-5-5", "xhigh") is False
+    (sys_ev,) = [e for e in ev.of("system") if "could not" in e["text"]]
+    assert sys_ev["text"] == ("antigravity could not set thought_level to xhigh; "
+                              "the model did change to claude-sonnet-5-5")
+    assert sys_ev["data"]["model"] == "claude-sonnet-5-5" and sys_ev["data"]["effort"] == "medium"
+    assert sys_ev["data"]["model_changed"] is True and sys_ev["data"]["code"] == -32602
+    # the session runs the new model's default effort: no chosen effort is left to carry
+    assert d.set_model("gemini-4-carbon", None) is True
+    assert agy.configs()[-1] == ("model", "gemini-4-carbon")
 
 
 def test_explicit_effort_the_model_lacks_fails(agy):

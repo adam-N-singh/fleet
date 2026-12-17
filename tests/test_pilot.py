@@ -652,6 +652,37 @@ def test_antigravity_registry_effort_dropped_for_orchestrator(live):
     assert sent and all(x["params"].get("configId") != "thought_level" for x in sent), sent
 
 
+def _agy_status(live, td):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), "status", "--task-dir", str(td)],
+                       cwd=live.repo, env=live.env, capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_antigravity_effort_dropped_by_a_model_switch_shows_in_state(live):
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "xhigh", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    assert (live.state(td).effort, live.state(td).effort_source) == ("xhigh", "user")
+    live.control(td, "set", model="claude-sonnet-5-5")     # sonnet takes low, medium, high
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5" and live.state(td).effort == "medium")
+    st = live.state(td)
+    assert (st.model_source, st.effort_source) == ("user", "cli default")
+    assert "--model 'claude-sonnet-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
+def test_antigravity_model_switched_but_effort_refused_state_follows_the_session(live):
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "low", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    live.control(td, "set", model="claude-sonnet-5-5", effort="xhigh")   # the model switches, xhigh is refused
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5")
+    st = live.state(td)
+    assert (st.effort, st.effort_source) == ("medium", "cli default")
+    assert wait_until(lambda: [m for m in live.sup_inbox(kind="system") if "could not switch" in m.body])
+    assert "--model 'claude-sonnet-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
 def test_antigravity_mcp_name_clash_warns(live, tmp_path):
     listing = tmp_path / "mcp_list.txt"
     listing.write_text("NAME   TYPE   STATUS   COMMAND/URL\nfleet  stdio  enabled  npx fleet-mcp\n", encoding="utf-8")

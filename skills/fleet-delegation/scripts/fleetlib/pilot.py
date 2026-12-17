@@ -824,6 +824,13 @@ class Pilot:
                 self.error_noted, self.error_fresh = False, True
         elif t == "system" and data.get("exited"):
             self.died = text
+        elif t == "system" and ("effort_dropped" in data or data.get("model_changed")):
+            # Antigravity changed the model and the session now runs that
+            # model's own default effort: an effort dropped by the switch, or
+            # one refused after it. The state follows what the session runs.
+            if data.get("model"):
+                st.model, st.model_source = data["model"], "user"
+            st.effort, st.effort_source = data.get("effort") or "", "cli default"
 
     def _write_cooldown(self) -> int:
         """<runs>/cooldown-<provider> = now + FLEET_COOLDOWN_SECONDS (default

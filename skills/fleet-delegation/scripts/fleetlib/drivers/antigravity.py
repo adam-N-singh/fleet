@@ -24,11 +24,14 @@ prompt results only (`usage_update` is ignored), so nothing counts twice.
 
 Effort is Antigravity's `thought_level` config option, whose values depend on
 the model (an Orchestrator has none). Changing the model resets it to the new
-model's default, so after a model change with no effort given, the previous
-effort is applied again when the new model takes it; otherwise it is dropped
-(a system event says so) and the effort is the new model's default. An effort
-given explicitly that the model lacks is an error. At open, the session's
-initial default is not carried over: no spec effort means the model's default.
+model's default. The driver keeps the effort the worker chose (the spec's, one
+given explicitly, or one carried over) and, after a model change with no effort
+given, applies it again when the new model takes it; otherwise it is dropped (a
+system event says so, with the effort the session now runs) and the new
+model's own default applies. With no chosen effort a model change sends no
+effort: a model's default is never carried to the next. An effort given
+explicitly that the model lacks is an error; when the model did change before
+it, the system event says so too.
 """
 from __future__ import annotations
 
@@ -106,6 +109,7 @@ class AntigravityDriver(ProcessDriver):
         self._turn_usage: dict[str, int] = {}
         self._tokens: dict[str, int] = {}    # session totals
         self._levels: list[str] | None = None   # the current model's thought_level values
+        self._chosen: str | None = None      # the effort the worker chose; None: the model's own default
         self._model_names: dict[str, str] = {}
         # set_config_option answers noted so far. A config_option_update is
         # stamped with it when read: one stamped before a later answer was
@@ -177,8 +181,11 @@ class AntigravityDriver(ProcessDriver):
             failed = self._apply(model, effort)
             if failed:
                 config_id, value, e = failed
-                self._emit("system", f"antigravity could not set {config_id} to {value}", code=e.code,
-                           message=e.message)
+                text, data = f"antigravity could not set {config_id} to {value}", {}
+                if model and config_id == EFFORT_ID:   # the model did change: the session runs its default
+                    text += f"; the model did change to {model}"
+                    data = {"model": model, "effort": self._effort, "model_changed": True}
+                self._emit("system", text, code=e.code, message=e.message, **data)
                 return False
             return True
 
@@ -228,7 +235,7 @@ class AntigravityDriver(ProcessDriver):
             raise DriverError(f"antigravity {method} returned no session id")
         self._session_id = sid
         self._note_config(res)
-        failed = self._apply(self.spec.model, self.spec.effort, carry=False)
+        failed = self._apply(self.spec.model, self.spec.effort)
         if failed:
             err = self._config_error(*failed)
             self._teardown()
@@ -246,33 +253,34 @@ class AntigravityDriver(ProcessDriver):
             else:
                 self._effort = value
 
-    def _apply(self, model: str | None, effort: str | None, *,
-               carry: bool = True) -> tuple[str, str, RpcError] | None:
-        """Set the model, then the effort (each only when given). After a
-        model change with no effort given, the previous effort is set again
-        when the new model takes it, else dropped (`carry`: open passes False,
-        the session's initial default is no choice of the worker's). None when
-        all took; else (config id, value tried, error)."""
+    def _apply(self, model: str | None, effort: str | None) -> tuple[str, str, RpcError] | None:
+        """Set the model, then the effort (each only when given). A model
+        change resets the effort to the new model's default; with no effort
+        given, the chosen one (if any) is set again when the new model takes
+        it, else dropped. None when all took; else (config id, value tried,
+        error)."""
         if model:
-            old = self._effort
+            chosen = self._chosen
             try:
                 self._set("model", model)
             except RpcError as e:
                 return "model", model, e
-            if not effort and carry and old:
+            self._chosen = None
+            if not effort and chosen:
                 with self._lock:
                     levels = self._levels or []
-                    if old in levels:
-                        effort = old
+                    if chosen in levels:
+                        effort = chosen
                     else:
                         takes = f"takes {', '.join(levels)}" if levels else "takes no effort"
-                        self._emit("system", f"effort {old} dropped: {model} {takes}", effort_dropped=old,
-                                   model=model)
+                        self._emit("system", f"effort {chosen} dropped: {model} {takes}", effort_dropped=chosen,
+                                   model=model, effort=self._effort)
         if effort:
             try:
                 self._set(EFFORT_ID, effort)
             except RpcError as e:
                 return EFFORT_ID, effort, e
+            self._chosen = effort
         return None
 
     def _note_config(self, res: Any) -> None:
