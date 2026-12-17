@@ -244,6 +244,25 @@ def test_steer_completes_once(agy):
     assert not wait_until(lambda: len(ev.of("turn_completed")) > 1, timeout=0.3)
 
 
+def test_a_steered_prompts_result_does_not_split_the_next_message(agy):
+    # Antigravity may answer the superseded prompt while the steer's message
+    # streams: that result must not cut the message in two.
+    d, ev = agy.make()
+    d._turn, d._outstanding = "turn-x", {1, 2}
+
+    def chunk(text):
+        d._update({"sessionUpdate": "agent_message_chunk", "messageId": "m-2",
+                   "content": {"type": "text", "text": text}}, 0)
+
+    chunk("FIRST ")
+    d._result(1, {"stopReason": "end_turn", "usage": {}}, None)
+    chunk("SECOND")
+    d._result(2, {"stopReason": "end_turn", "usage": {}}, None)
+    assert [e["text"] for e in ev.of("agent_message")] == ["FIRST SECOND"]
+    (done,) = ev.of("turn_completed")
+    assert done["text"] == "FIRST SECOND" and done["data"]["turn_id"] == "turn-x"
+
+
 def test_steer_without_a_turn_returns_false(agy):
     d, _ = agy.make()
     d.open()

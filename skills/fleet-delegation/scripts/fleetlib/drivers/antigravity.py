@@ -196,8 +196,8 @@ class AntigravityDriver(ProcessDriver):
         if peer is not None and sid and not peer.closed and not self._dead:
             try:
                 peer.request("session/close", {"sessionId": sid}, timeout=CLOSE_TIMEOUT)
-            except RpcError:
-                pass
+            except RpcError as e:
+                self._diag(f"session/close: {e.message}")
 
     # -- connecting ----------------------------------------------------------------
 
@@ -425,7 +425,12 @@ class AntigravityDriver(ProcessDriver):
         if err is not None and err.code == PEER_CLOSED:
             return   # the agent is gone: _on_death (or close) reports it
         self._outstanding.discard(key)
-        self._flush()
+        if not self._outstanding:
+            # the turn's last prompt: its message is finished. A superseded
+            # prompt's result may come while the steer's message streams, which
+            # must not be cut in two (an id change, a thought or a tool still
+            # closes the earlier prompt's message).
+            self._flush()
         if err is not None:
             self._emit("error", err.message, kind=classify(err.message, err.data), code=err.code,
                        message=err.message, raw=err.message, turn_id=self._turn, user=False)

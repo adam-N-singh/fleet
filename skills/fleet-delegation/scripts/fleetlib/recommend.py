@@ -103,9 +103,9 @@ def _inspected(snap: dict | None) -> bool:
 
 
 def snapshot_key(provider: str, adapter: str) -> str:
-    """Native harnesses (codex, grok, claude) are inspected once per adapter;
-    every other adapter only has a registry entry, which inspect finds by the
-    provider's own name."""
+    """Native harnesses (codex, grok, claude, antigravity) are inspected once
+    per adapter; every other adapter only has a registry entry, which inspect
+    finds by the provider's own name."""
     return adapter if adapter in NATIVE_HARNESSES else provider
 
 

@@ -139,4 +139,5 @@ def test_validate_registry_effort_for_a_no_effort_model_is_dropped():
     s = snap(dict(model("gemini-pro-orchestrator"), no_effort=True))
     c = Choice("gemini-pro-orchestrator", "high", "user", "registry:effort_by_task_type", [])
     assert validate(c, s, harness="antigravity") == [] and c.effort == ""
+    assert c.effort_source == "cli default"
     assert c.warnings[0].endswith("dropped: gemini-pro-orchestrator takes no effort; the model's own default applies")
