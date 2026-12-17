@@ -39,12 +39,12 @@ def bus(env):
 
 
 def make_worker(env, bus, name="codex-1", *, status="RUNNING", pid=None, sup="claude-aaaa",
-                started=None, adapter="codex"):
+                started=None, adapter="codex", model="m1"):
     task_id = f"20260101-000000-{name}"
     td = env / "runs" / task_id
     td.mkdir(parents=True)
     now = time.time()
-    st = WorkerState(name=name, task_id=task_id, provider=adapter, adapter=adapter, model="m1",
+    st = WorkerState(name=name, task_id=task_id, provider=adapter, adapter=adapter, model=model,
                      effort="low", model_source="user", effort_source="user", supervisor=sup,
                      status=status, pilot_pid=os.getpid() if pid is None else pid,
                      started=started if started is not None else now, updated=now)
@@ -321,6 +321,22 @@ def test_set_model_validates(env, bus, monkeypatch):
     ok = commands.set_model(SUP, "codex-1", model="m2", effort="low")
     assert ok["name"] == "codex-1"
     assert controls(td) == [{"op": "set", "args": {"model": "m2", "effort": "low"}, "from": "claude-aaaa"}]
+
+
+def test_set_effort_only_is_checked_against_the_workers_model(env, bus, monkeypatch):
+    td = make_worker(env, bus, name="agy-1", adapter="antigravity", model="gemini-pro-orchestrator")
+    snap = {"models": [{"id": "gemini-pro-orchestrator", "efforts": [], "no_effort": True},
+                       {"id": "gemini-flash", "efforts": ["low", "high"]}],
+            "default_model": "gemini-flash"}
+    monkeypatch.setattr("fleetlib.inspectors.inspect", lambda h, **k: snap)
+    bad = commands.set_model(SUP, "agy-1", effort="low")
+    assert "takes no effort" in bad["error"] and "gemini-flash" in bad["error"]
+    assert controls(td) == []
+    # a model the snapshot does not list leaves the check as it was (against the default model)
+    td2 = make_worker(env, bus, name="agy-2", adapter="antigravity", model="not-in-the-list")
+    ok = commands.set_model(SUP, "agy-2", effort="low")
+    assert ok["queued"] is True
+    assert controls(td2) == [{"op": "set", "args": {"effort": "low"}, "from": "claude-aaaa"}]
 
 
 def test_control_unknown_worker(env, bus):

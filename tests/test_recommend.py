@@ -403,3 +403,43 @@ def test_providers_on_one_native_adapter_inspect_once(tmp_path, monkeypatch):
     registry = reg(a=prov("codex", "m1"), b=prov("codex", "m1"))
     recommend.recommend("implement", [], None, registry, [], tmp_path)
     assert sorted(seen) == ["claude", "codex"]
+
+
+# ---- Antigravity quota groups --------------------------------------------------
+
+def _agy_snapshot():
+    from pathlib import Path
+    from fleetlib import inspectors
+    fx = Path(__file__).resolve().parent / "fixtures" / "antigravity"
+    load = lambda n: json.loads((fx / n).read_text(encoding="utf-8"))   # noqa: E731
+    return inspectors.normalize_antigravity(
+        load("initialize.json"), load("session_new.json"), load("configs.json"),
+        (fx / "usage.json").read_text(encoding="utf-8"), (fx / "mcp_list.txt").read_text(encoding="utf-8"),
+        "1.5.32")
+
+
+def test_antigravity_candidate_notes_its_quota_group():
+    registry = {"providers": {"agy": {"enabled": True, "adapter": "antigravity", "access": "subscription",
+                                      "default_model": "claude-opus-5-5"}}}
+    cands = gather(registry, {"antigravity": _agy_snapshot()}, [], task_type="implement", needs=[])
+    assert "quota (Claude and GPT models): weekly 100% left, 5h 100% left" in find(cands, "agy").notes
+
+
+def test_quota_group_note_uses_the_default_model_and_skips_unlisted_models():
+    s = _agy_snapshot()
+    gem = s["quota"]["groups"][0]
+    assert recommend._quota_group_note(s, "") == (
+        f"quota (Gemini Models): weekly {gem['weekly_remaining_percent']:g}% left, "
+        f"5h {gem['five_hour_remaining_percent']:g}% left")
+    assert recommend._quota_group_note(s, "no-such-model") is None
+    assert recommend._quota_group_note(None, "claude-opus-5-5") is None
+    assert recommend._quota_group_note({"quota": {}}, "claude-opus-5-5") is None
+
+
+def test_only_antigravity_candidates_get_a_quota_group_note():
+    snaps = {**SNAPS, "antigravity": _agy_snapshot()}
+    registry = {"providers": {"codex": prov("codex", "m1"),
+                              "agy": prov("antigravity", "claude-opus-5-5")}}
+    cands = gather(registry, snaps, [], task_type="implement", needs=[])
+    assert not any(n.startswith("quota (") for n in find(cands, "codex").notes)
+    assert any(n.startswith("quota (") for n in find(cands, "agy").notes)

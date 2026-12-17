@@ -211,6 +211,267 @@ def test_inspect_grok_live_uses_throwaway_session_and_closes_it(home, stubs, mon
     assert not Path(new["cwd"]).exists()  # temp dir removed afterwards
 
 
+# ---- Antigravity ---------------------------------------------------------------
+
+AGY = FIX / "antigravity"
+
+
+def agy_text(name):
+    return (AGY / name).read_text(encoding="utf-8")
+
+
+def agy_snap(**over):
+    args = {"init": fixture("antigravity/initialize.json"), "session_new": fixture("antigravity/session_new.json"),
+            "configs": fixture("antigravity/configs.json"), "usage_json": agy_text("usage.json"),
+            "mcp_text": agy_text("mcp_list.txt"), "version": "1.5.32"}
+    args.update(over)
+    return inspectors.normalize_antigravity(**args)
+
+
+def agy_env(monkeypatch, tmp_path, **extra):
+    monkeypatch.setenv("FLEET_CLI_AGY", json.dumps([sys.executable, str(STUBS / "fake_agy.py")]))
+    for k, v in extra.items():
+        monkeypatch.setenv(k, v)
+
+
+def agy_usage_groups():
+    return {g["name"]: g for g in json.loads(agy_text("usage.json"))["command"]["data"]["groups"]}
+
+
+def pct(bucket):
+    return round(bucket["remaining_fraction"] * 100, 1)
+
+
+def test_antigravity_is_a_deep_harness():
+    assert inspectors.BIG_THREE == ("codex", "grok", "claude", "antigravity")
+
+
+def test_normalize_antigravity_models_efforts_and_defaults():
+    snap = agy_snap()
+    assert tuple(snap) == inspectors.SNAPSHOT_KEYS
+    by_id = {m["id"]: m for m in snap["models"]}
+    assert [m["id"] for m in snap["models"]] == [
+        "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon", "claude-opus-5-5", "claude-sonnet-5-5"]
+    neon = by_id["gemini-4-neon"]
+    assert neon["name"] == "Gemini 4 Neon"
+    assert neon["efforts"] == ["low", "medium", "high", "xhigh"] and neon["default_effort"] == "high"
+    assert "no_effort" not in neon
+    opus = by_id["claude-opus-5-5"]
+    # agy keeps the current level across a model switch (live check, agy 1.5.32), so the
+    # level a model shows in inspect's sweep depends on the model before it: only the
+    # session's starting model has a default of its own.
+    assert opus["efforts"] == ["low", "medium", "high"] and opus["default_effort"] == ""
+    assert [m["id"] for m in snap["models"] if m["default_effort"]] == ["gemini-4-neon"]
+    orch = by_id["gemini-pro-orchestrator"]
+    assert orch["no_effort"] is True and orch["efforts"] == [] and orch["default_effort"] == ""
+    assert snap["default_model"] == "gemini-4-neon" and snap["default_effort"] == "high"
+    assert snap["auth"] == {"logged_in": True, "method": "", "plan": "Google AI Pro"}
+    assert snap["version"] == "1.5.32"
+    assert {s["field"] for s in snap["sources"]} == {"models", "default_model", "auth", "quota", "mcp_servers"}
+
+
+def test_normalize_antigravity_starting_default_comes_from_session_new():
+    # however the sweep was ordered, the starting model's own level is the one session/new reports
+    cfgs = json.loads(json.dumps(fixture("antigravity/configs.json")))
+    inspectors._agy_option(inspectors._result(cfgs["gemini-4-neon"]), "thought_level")["currentValue"] = "low"
+    snap = agy_snap(configs=cfgs)
+    neon = next(m for m in snap["models"] if m["id"] == "gemini-4-neon")
+    assert neon["default_effort"] == "high" and snap["default_effort"] == "high"
+
+
+def test_normalize_antigravity_quota_groups():
+    snap = agy_snap()
+    groups = {g["name"]: g for g in snap["quota"]["groups"]}
+    assert list(groups) == ["Gemini Models", "Claude and GPT models"]
+    gem, claude = groups["Gemini Models"], groups["Claude and GPT models"]
+    assert set(gem["models"]) == {"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen",
+                                  "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator",
+                                  "gemini-pro-orchestrator-argon"}
+    assert claude["models"] == ["claude-opus-5-5", "claude-sonnet-5-5"]
+    raw = {g["name"]: {b["window"]: b for b in g["buckets"]} for g in
+           json.loads(agy_text("usage.json"))["command"]["data"]["groups"]}
+    assert gem["weekly_remaining_percent"] == pct(raw["Gemini Models"]["weekly"])
+    assert gem["five_hour_remaining_percent"] == pct(raw["Gemini Models"]["5h"])
+    assert gem["weekly_reset"] == raw["Gemini Models"]["weekly"]["reset_time"]
+    assert gem["five_hour_reset"] == raw["Gemini Models"]["5h"]["reset_time"]
+    assert claude["weekly_remaining_percent"] == 100.0 and claude["five_hour_remaining_percent"] == 100.0
+    assert "weekly_reset" not in claude and "five_hour_reset" not in claude
+
+
+def test_normalize_antigravity_without_sources_leaves_fields_empty():
+    snap = agy_snap(init=None, session_new=None, configs=None, usage_json=None, mcp_text=None, version="")
+    assert snap["models"] == [] and snap["quota"] == {} and snap["mcp_servers"] == []
+    assert snap["auth"] == {"logged_in": None, "method": "", "plan": ""}
+    assert snap["default_model"] == "" and snap["sources"] == []
+    # a model whose thought level could not be read is unknown, not "no effort"
+    partial = agy_snap(configs={"gemini-4-neon": fixture("antigravity/configs.json")["gemini-4-neon"]})
+    carbon = next(m for m in partial["models"] if m["id"] == "gemini-4-carbon")
+    assert carbon["efforts"] == [] and "no_effort" not in carbon
+
+
+def test_parse_agy_mcp_list():
+    want = [{"name": "example-server", "transport": "stdio", "source": "agy mcp list", "status": "enabled"}]
+    assert inspectors.parse_agy_mcp_list(agy_text("mcp_list.txt")) == want
+    crlf = agy_text("mcp_list.txt").replace("\r\n", "\n").replace("\n", "\r\n")
+    assert inspectors.parse_agy_mcp_list(crlf) == want
+    assert inspectors.parse_agy_mcp_list("No MCP servers configured.\n") == []
+    assert inspectors.parse_agy_mcp_list("") == []
+
+
+def test_inspect_antigravity_live_uses_scratch_folder_and_closes_it(home, monkeypatch, tmp_path):
+    log, env_log = tmp_path / "agy.log", tmp_path / "agy-env.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_LOG=str(log), FAKE_AGY_ENV_LOG=str(env_log))
+    monkeypatch.delenv("AGY_CLI_DISABLE_AUTO_UPDATE", raising=False)
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["errors"] == []
+    assert snap["version"] == "1.5.32" and len(snap["models"]) == 8
+    assert snap["auth"]["plan"] == "Google AI Pro" and len(snap["quota"]["groups"]) == 2
+    assert [s["name"] for s in snap["mcp_servers"]] == ["example-server"]
+    reqs = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    reqs = [r for r in reqs if "method" in r]
+    methods = [r["method"] for r in reqs]
+    assert methods[:2] == ["initialize", "session/new"] and methods[-1] == "session/close"
+    assert methods.count("session/set_config_option") == 8 and "session/prompt" not in methods
+    new = next(r for r in reqs if r["method"] == "session/new")["params"]
+    scratch = home / ".fleet" / "inspect" / "antigravity"
+    assert new["cwd"] == str(scratch) and new["mcpServers"] == []
+    assert scratch.is_dir()                                    # kept for the next inspect
+    sets = [r["params"] for r in reqs if r["method"] == "session/set_config_option"]
+    assert [p["configId"] for p in sets] == ["model"] * 8
+    assert [p["value"] for p in sets] == [m["id"] for m in snap["models"]]
+    env = [json.loads(line) for line in env_log.read_text(encoding="utf-8").splitlines()]
+    assert [e["auto_update"] for e in env] == ["true"]
+    assert (paths.harness_cache_dir() / "antigravity.json").exists()       # a clean snapshot is cached
+
+
+def agy_probe_sid():
+    return fixture("antigravity/session_new.json")["sessionId"]
+
+
+def test_inspect_antigravity_deletes_its_own_conversation(home, monkeypatch, tmp_path):
+    # agy saves even an unprompted session to its global history: inspect
+    # deletes the one it made, by id, and nothing else.
+    clean_log = tmp_path / "agy-clean.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_CLEAN_LOG=str(clean_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["errors"] == [] and len(snap["models"]) == 8
+    calls = [json.loads(line) for line in clean_log.read_text(encoding="utf-8").splitlines()]
+    assert [c["argv"] for c in calls] == [["conversations", "clean", "-y", agy_probe_sid()]]
+    assert calls[0]["auto_update"] == "true"
+
+
+def test_inspect_antigravity_reports_a_conversation_it_could_not_delete(home, monkeypatch, tmp_path):
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_CLEAN_FAIL="1")
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert len(snap["models"]) == 8
+    (err,) = snap["errors"]
+    assert err.startswith(f"agy could not delete inspect's conversation {agy_probe_sid()}: ")
+    assert err.endswith(f'Error: conversation "{agy_probe_sid()}" not found')
+
+
+def test_inspect_antigravity_without_a_session_deletes_nothing(home, monkeypatch, tmp_path):
+    clean_log = tmp_path / "agy-clean.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_FAIL="session/new", FAKE_AGY_CLEAN_LOG=str(clean_log))
+    inspectors.inspect("antigravity", refresh=True)
+    assert not clean_log.exists()
+
+
+def test_inspect_antigravity_not_signed_in(home, monkeypatch, tmp_path):
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_FAIL="session/new",
+            FAKE_AGY_ERROR=json.dumps({"code": -32000, "message": "Authentication required"}))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["auth"]["logged_in"] is False
+    assert snap["models"] == []
+    assert any("Authentication required" in e for e in snap["errors"])
+    assert not (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+def acp_starts(env_log):
+    return len(env_log.read_text(encoding="utf-8").splitlines()) if env_log.exists() else 0
+
+
+def test_inspect_antigravity_partial_failure_is_cached_with_its_errors(home, monkeypatch, tmp_path):
+    usage, env_log = tmp_path / "usage.txt", tmp_path / "agy-env.log"
+    usage.write_text("Error: usage is not available\n", encoding="utf-8")
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_USAGE=str(usage), FAKE_AGY_ENV_LOG=str(env_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert len(snap["models"]) == 8 and snap["quota"] == {}
+    assert snap["errors"] == ["agy usage --json: output is not JSON"]
+    assert (paths.harness_cache_dir() / "antigravity.json").exists()   # the models are worth a day
+    again = inspectors.inspect("antigravity")
+    assert again["errors"] == snap["errors"] and len(again["models"]) == 8
+    assert acp_starts(env_log) == 1                                      # no second agy acp session
+
+
+def test_inspect_antigravity_usage_without_groups_is_an_error(home, monkeypatch, tmp_path):
+    usage = tmp_path / "usage.json"
+    usage.write_text(json.dumps({"command": {"data": {}}}), encoding="utf-8")
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_USAGE=str(usage))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["quota"] == {} and len(snap["models"]) == 8
+    assert snap["errors"] == ["agy usage --json: no quota groups in its output"]
+    assert (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+def test_inspect_antigravity_older_than_1_5_skips_the_acp_probe(home, monkeypatch, tmp_path):
+    env_log = tmp_path / "agy-env.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_VERSION="1.1.1\n", FAKE_AGY_ENV_LOG=str(env_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert acp_starts(env_log) == 0
+    assert snap["errors"] == ["agy 1.1.1 is older than 1.5; live workers and model inspection need agy 1.5+ "
+                              "(tested on 1.5.32)"]
+    assert snap["version"] == "1.1.1" and snap["models"] == []
+    assert len(snap["quota"]["groups"]) == 2                            # usage and mcp list still ran
+    assert not (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+@pytest.mark.parametrize("mode,what", [("exit", "exited before it answered initialize"),
+                                       ("hang", "did not answer initialize")])
+def test_inspect_antigravity_without_agy_acp_says_what_it_needs(home, monkeypatch, tmp_path, mode, what):
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_NO_ACP=mode)
+    monkeypatch.setattr(inspectors, "RPC_TIMEOUT", 1.0)
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["models"] == []
+    assert [e for e in snap["errors"] if "acp" in e] == [
+        f"antigravity acp: `agy acp` {what}; live workers and model inspection "
+        "need agy 1.5+ (tested on 1.5.32)"]
+    assert not (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+def test_inspect_antigravity_without_the_cli_reports_an_error(home, tmp_path, monkeypatch):
+    empty = tmp_path / "emptybin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.delenv("FLEET_CLI_AGY", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["errors"] and snap["models"] == [] and snap["auth"]["logged_in"] is None
+
+
+def test_format_antigravity_quota_groups_and_efforts():
+    text = inspectors.format_snapshot(agy_snap())
+    groups = agy_usage_groups()
+    gem = {b["window"]: b for b in groups["Gemini Models"]["buckets"]}
+    claude = {b["window"]: b for b in groups["Claude and GPT models"]["buckets"]}
+    assert (f"Gemini Models: weekly {pct(gem['weekly']):g}% left (resets {gem['weekly']['reset_time']}), "
+            f"5h {pct(gem['5h']):g}% left (resets {gem['5h']['reset_time']})") in text
+    assert (f"Claude and GPT models: weekly {pct(claude['weekly']):g}% left, "
+            f"5h {pct(claude['5h']):g}% left") in text
+    assert "quota: Gemini Models" in text and "; Claude and GPT models" in text
+    orch = next(x for x in text.splitlines() if x.startswith("  gemini-pro-orchestrator:"))
+    assert "no effort" in orch and "no effort levels" not in orch
+    assert "  gemini-4-neon: low, medium, high, xhigh [default high]" in text
+
+
+def test_inspect_all_lists_antigravity_only_when_the_registry_has_it(home, stubs, monkeypatch, tmp_path):
+    agy_env(monkeypatch, tmp_path)
+    reg = {"providers": {"agy": {"adapter": "antigravity", "default_model": "claude-opus-5-5"}}}
+    snaps = inspectors.inspect_all(refresh=True, registry=reg)
+    assert [s["harness"] for s in snaps] == ["codex", "grok", "claude", "antigravity"]
+    assert snaps[3]["models"] and snaps[3]["errors"] == []
+
+
 # ---- cache ------------------------------------------------------------------------
 
 def _cached(harness, age_hours, **over):

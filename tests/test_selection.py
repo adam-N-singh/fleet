@@ -118,3 +118,26 @@ def test_validate_refuses_a_model_the_plan_excludes():
     assert validate(Choice("grok-4.7", "", "user", "user"), s, harness="grok") == []
     s2 = {"models": [], "excluded_models": s["excluded_models"]}   # even with no model list
     assert validate(Choice("claude-haiku-5-5", "", "user", "user"), s2, harness="grok")
+
+
+def test_validate_effort_for_a_model_that_takes_none_is_an_error():
+    s = snap(dict(model("gemini-pro-orchestrator"), no_effort=True), model("gemini-4-neon", ["low", "high"]))
+    errs = validate(Choice("gemini-pro-orchestrator", "low", "user", "user", []), s, harness="antigravity")
+    assert errs == ["model 'gemini-pro-orchestrator' takes no effort. Models that take one: gemini-4-neon"]
+
+
+def test_validate_registry_effort_the_model_lacks_is_dropped_with_a_warning():
+    s = snap(model("claude-opus-5-5", ["low", "medium", "high"], "medium"))
+    c = Choice("claude-opus-5-5", "xhigh", "user", "registry:default_effort", [])
+    assert validate(c, s, harness="antigravity") == []
+    assert (c.effort, c.effort_source) == ("", "cli default")
+    assert c.warnings == ["effort 'xhigh' (registry:default_effort) dropped: claude-opus-5-5 takes low, "
+                          "medium, high; the CLI's own default applies"]
+
+
+def test_validate_registry_effort_for_a_no_effort_model_is_dropped():
+    s = snap(dict(model("gemini-pro-orchestrator"), no_effort=True))
+    c = Choice("gemini-pro-orchestrator", "high", "user", "registry:effort_by_task_type", [])
+    assert validate(c, s, harness="antigravity") == [] and c.effort == ""
+    assert c.effort_source == "cli default"
+    assert c.warnings[0].endswith("dropped: gemini-pro-orchestrator takes no effort; the CLI's own default applies")

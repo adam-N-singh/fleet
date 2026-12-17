@@ -73,3 +73,29 @@ def test_rate_patterns_still_match_real_429(adapter):
     pattern = re.compile(extract(adapter, "ADAPTER_RATE_PATTERNS"), re.IGNORECASE)
     for line in RATE_LINES:
         assert pattern.search(line), f"{adapter.name} misses real rate error: {line}"
+
+
+def test_antigravity_adapter_passes_effort(tmp_path):
+    """The one-shot agy adapter passes the effort as --effort (agy 1.5.x)."""
+    import subprocess
+    import sys
+
+    sys.path.insert(0, str(ADAPTERS_DIR.parent))
+    from fleetlib.paths import find_bash
+
+    bash = find_bash()
+    if bash is None:
+        pytest.skip("needs bash (Git Bash on Windows)")
+    brief = tmp_path / "brief.md"
+    brief.write_text("do the thing", encoding="utf-8")
+    script = (
+        f'source "{(ADAPTERS_DIR / "antigravity.sh").as_posix()}"\n'
+        f'adapter_build_cmd gemini-4-neon high "$PWD" "" "{brief.as_posix()}"\n'
+        'printf "%s\\n" "${CMD[@]}"\n'
+    )
+    r = subprocess.run([bash, "-c", script], capture_output=True, text=True,
+                       encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    args = r.stdout.splitlines()
+    assert args[args.index("--effort") + 1] == "high"
+    assert args[args.index("--model") + 1] == "gemini-4-neon"

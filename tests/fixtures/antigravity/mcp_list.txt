@@ -1,0 +1,2 @@
+NAME            TYPE   STATUS   COMMAND/URL
+example-server  stdio  enabled  npx example-mcp

@@ -35,9 +35,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from ..inspectors import CLIENT_VERSION
 from ..jsonrpc import PEER_CLOSED, RpcError, kill_tree, spawn_peer
 from ..paths import cli_argv
+from . import acp
+from .acp import AUTH_RE, INITIALIZE, RATE_RE   # noqa: F401  (re-exported: kept importable from grok)
 from .base import DriverError, OpenResult, WorkerSpec, worker_env
 from .process import ProcessDriver
 
@@ -48,20 +49,12 @@ CLOSE_TIMEOUT = 5.0     # session/close when the driver closes
 SESSION_HELD = -32600   # session/resume of a session another client holds (finding #2)
 TEXT_CAP = 2000         # longest turn input copied into a turn_started event
 
-# No rate or auth failure was recorded live (findings, "Errors"): classify by text.
-RATE_RE = re.compile(r"rate.?limit|quota|usage limit|too many requests|\b429\b", re.I)
-AUTH_RE = re.compile(r"authenticat|unauthori[sz]ed|not logged in|log ?in|subscription", re.I)
-
 # Grok reports a model the user's plan excludes as -32003 "Rate limited", with the
 # real cause in error.data.message ("<model> is not included in your weekly usage:
 # Buy credits or switch to a Grok model to continue."); the one-shot CLI prints
 # the same sentence (T18 fix 3).
 NOT_INCLUDED_RE = re.compile(r"not included in your", re.I)
 PROBE_TIMEOUT = 30.0    # the one-shot probe; FLEET_GROK_PROBE_TIMEOUT overrides it
-
-INITIALIZE = {"protocolVersion": 1,
-              "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
-              "clientInfo": {"name": "fleet", "version": CLIENT_VERSION}}
 
 # turn_completed.usage -> the fleet's usage keys (the same as Codex's)
 USAGE_KEYS = {"input_tokens": "inputTokens", "output_tokens": "outputTokens",
@@ -110,11 +103,7 @@ def classify(message: str | None, data: Any = None) -> str:
     text = message or ""
     if plan_detail(data) or NOT_INCLUDED_RE.search(text):
         return "plan"
-    if RATE_RE.search(text):
-        return "rate"
-    if AUTH_RE.search(text):
-        return "auth"
-    return "other"
+    return acp.classify_text(text)
 
 
 def probe_plan_exclusion(model: str, cwd: str | None) -> str | None:
@@ -152,13 +141,10 @@ def probe_plan_exclusion(model: str, cwd: str | None) -> str | None:
 
 
 def _usage(u: Any) -> dict[str, int]:
-    if not isinstance(u, dict):
-        return {}
-    return {k: u[v] for k, v in USAGE_KEYS.items() if isinstance(u.get(v), int)}
+    return acp.usage(u, USAGE_KEYS)
 
 
-def _status(stop_reason: Any) -> str:
-    return "interrupted" if stop_reason == "cancelled" else "completed"
+_status = acp.status
 
 
 class _LeaderUnusable(Exception):
@@ -373,18 +359,7 @@ class GrokDriver(ProcessDriver):
             raise err
 
     def _session_params(self) -> dict:
-        s = self.spec
-        identity = (("FLEET_ROLE", "worker"), ("FLEET_AGENT", s.name), ("FLEET_SUPERVISOR", s.supervisor),
-                    ("FLEET_BUS", s.bus_root))
-        params: dict[str, Any] = {"cwd": s.cwd, "mcpServers": [{
-            "name": "fleet",
-            "command": s.python,
-            "args": [s.fleet_py, "mcp"],
-            "env": [{"name": k, "value": v} for k, v in identity],   # a name/value list, as recorded
-        }]}
-        if s.resume:
-            params = {"sessionId": s.resume, **params}
-        return params
+        return acp.session_params(self.spec)
 
     def _apply(self, model: str | None, effort: str | None) -> tuple[str, RpcError, str] | None:
         """Set the model, then the effort (each only when given). None when
@@ -408,18 +383,12 @@ class GrokDriver(ProcessDriver):
     def _note_config(self, res: Any) -> None:
         """The current model and effort from a result's configOptions, and the
         models' display names (a plan error names its model by them)."""
-        opts = res.get("configOptions") if isinstance(res, dict) else None
-        for opt in opts or []:
-            if not isinstance(opt, dict):
-                continue
-            if opt.get("id") == "model":
-                self._model_names.update({o["value"]: o.get("name") or "" for o in opt.get("options") or []
-                                          if isinstance(o, dict) and isinstance(o.get("value"), str)})
-            if isinstance(opt.get("currentValue"), str):
-                if opt.get("id") == "model":
-                    self._model = opt["currentValue"]
-                elif opt.get("id") == "reasoning_effort":
-                    self._effort = opt["currentValue"]
+        model, effort, names = acp.note_config(res, "reasoning_effort")
+        self._model_names.update(names)
+        if model is not None:
+            self._model = model
+        if effort is not None:
+            self._effort = effort
 
     def _plan_model(self, sentence: str | None, *also: str) -> str | None:
         """The id of the model a plan error's sentence names (see named_model)."""
@@ -484,18 +453,9 @@ class GrokDriver(ProcessDriver):
         # emitted by the processor.
         params = params if isinstance(params, dict) else {}
         if method == "session/request_permission":
-            call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
-            title = call.get("title") or call.get("kind") or "a tool call"
-            options = [o for o in params.get("options") or [] if isinstance(o, dict)]
-            pick = next((o for o in options if o.get("kind") == "allow_once"), None)
-            data = {"method": method, "tool_call_id": call.get("toolCallId")}
-            if pick is not None:
-                self._queue.put(("emit", "system", f"allowed once: {title}",
-                                 {**data, "outcome": "selected", "option_id": pick.get("optionId")}))
-                return {"outcome": {"outcome": "selected", "optionId": pick.get("optionId")}}
-            self._queue.put(("emit", "system", f"cancelled a permission request with no allow-once option: {title}",
-                             {**data, "outcome": "cancelled"}))
-            return {"outcome": {"outcome": "cancelled"}}
+            response, text, data = acp.answer_permission(params)
+            self._queue.put(("emit", "system", text, data))
+            return response
         self._queue.put(("emit", "system", f"grok asked for {method}; fleet workers don't answer it",
                          {"method": method}))
         raise RuntimeError(f"fleet worker does not handle {method}")

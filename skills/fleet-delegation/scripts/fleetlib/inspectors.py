@@ -24,18 +24,21 @@ from typing import Any
 
 from . import paths
 from .bus import _replace_retry, file_lock
-from .jsonrpc import RpcError, kill_tree, spawn_peer
+from .jsonrpc import PEER_CLOSED, TIMEOUT, RpcError, kill_tree, spawn_peer
 
 SNAPSHOT_KEYS = ("harness", "version", "checked_at", "auth", "quota", "default_model",
                  "default_effort", "models", "tools", "skills", "mcp_servers", "plugins",
                  "hooks", "agents", "sources", "errors")
 CACHE_TTL = timedelta(hours=24)
-BIG_THREE = ("codex", "grok", "claude")
+BIG_THREE = ("codex", "grok", "claude", "antigravity")  # the name stays; Antigravity is the fourth deep harness
 CMD_TIMEOUT = 30.0      # one-shot CLI commands
 RPC_TIMEOUT = 60.0      # one app-server / ACP request
 CLIENT_VERSION = "0.8"
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+AGY_MIN = (1, 5)        # `agy acp` and the per-model thought levels came with agy 1.5
+AGY_NEED = "live workers and model inspection need agy 1.5+ (tested on 1.5.32)"
 
 
 # -- shared helpers ------------------------------------------------------------
@@ -106,14 +109,15 @@ def _version_of(text: str) -> str:
     return m.group(0) if m else ((text or "").strip().splitlines() or [""])[0][:80]
 
 
-def _run(argv: list[str], *, cwd: str | None = None, timeout: float = CMD_TIMEOUT) -> tuple[bool, str]:
+def _run(argv: list[str], *, cwd: str | None = None, timeout: float = CMD_TIMEOUT,
+         env: dict[str, str] | None = None) -> tuple[bool, str]:
     """Run a CLI to completion. (ok, stdout) or (False, error text). The process
     tree is always ended."""
     kwargs: dict[str, Any] = {}
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, **kwargs)
     except OSError as e:
         return False, f"could not start {argv[0]}: {e}"
@@ -548,6 +552,235 @@ def _inspect_grok() -> dict:
     return snap
 
 
+# -- Antigravity ---------------------------------------------------------------
+
+def parse_agy_mcp_list(text: str) -> list[dict]:
+    """`agy mcp list` -> one entry per row under the `NAME  TYPE  STATUS
+    COMMAND/URL` header (columns are separated by two or more spaces; the
+    command may hold single spaces). No header, no rows."""
+    out: list[dict] = []
+    in_table = False
+    for line in (text or "").splitlines():
+        if not in_table:
+            in_table = line.split()[:1] == ["NAME"]
+            continue
+        cols = re.split(r"\s{2,}", line.strip(), maxsplit=3)
+        if len(cols) >= 3:
+            out.append({"name": cols[0], "transport": cols[1], "source": "agy mcp list", "status": cols[2]})
+    return out
+
+
+def _agy_option(result: Any, option_id: str) -> dict | None:
+    for opt in (result.get("configOptions") if isinstance(result, dict) else None) or []:
+        if isinstance(opt, dict) and opt.get("id") == option_id:
+            return opt
+    return None
+
+
+def _agy_quota(usage_json: str | None, names: dict[str, str]) -> dict:
+    """`agy usage --json` -> {"groups": [...]}; names maps a model's display
+    name to its id (a group's description lists its models by display name).
+    {} when the text is not that JSON (normalize_antigravity reports it)."""
+    try:
+        groups = json.loads(usage_json or "")["command"]["data"]["groups"]
+    except (ValueError, KeyError, TypeError):
+        return {}
+    out = []
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict) or not g.get("name"):
+            continue
+        listed = (g.get("description") or "").partition(":")[2]
+        entry: dict[str, Any] = {"name": g["name"],
+                                 "models": [names[n.strip()] for n in listed.split(", ") if n.strip() in names]}
+        for b in g.get("buckets") or []:
+            key = {"weekly": "weekly", "5h": "five_hour"}.get(b.get("window")) if isinstance(b, dict) else None
+            if key is None or not isinstance(b.get("remaining_fraction"), (int, float)):
+                continue
+            entry[f"{key}_remaining_percent"] = round(b["remaining_fraction"] * 100, 1)
+            if b.get("reset_time"):
+                entry[f"{key}_reset"] = b["reset_time"]
+        out.append(entry)
+    return {"groups": out}
+
+
+def normalize_antigravity(init: dict | None, session_new: dict | None, configs: dict[str, dict] | None,
+                          usage_json: str | None, mcp_text: str | None, version: str) -> dict:
+    """session_new: the session/new result; configs: model id -> the result of
+    session/set_config_option for that model (its thought_level options are the
+    model's efforts). Any source may be None (it failed): its fields stay empty."""
+    init, session_new = _result(init) if init else None, _result(session_new) if session_new else None
+    if not version and init:
+        version = ((init.get("agentInfo") or {}).get("version")) or ""
+    snap = _empty("antigravity", version)
+    names: dict[str, str] = {}
+
+    if session_new:
+        tier = (((session_new.get("_meta") or {}).get("antigravity") or {}).get("tier") or {})
+        snap["auth"] = {"logged_in": True, "method": "", "plan": tier.get("name") or ""}
+        _source(snap, "auth", "acp session/new")
+        model_opt = _agy_option(session_new, "model") or {}
+        start = model_opt.get("currentValue") or ""
+        start_level = (_agy_option(session_new, "thought_level") or {}).get("currentValue") or ""
+        for o in model_opt.get("options") or []:
+            if not isinstance(o, dict) or not o.get("value"):
+                continue
+            mid = o["value"]
+            names[o.get("name") or mid] = mid
+            entry = _model(mid, o.get("name") or "")
+            cfg = (configs or {}).get(mid)
+            if cfg:
+                level = _agy_option(_result(cfg), "thought_level")
+                if level:
+                    entry["efforts"] = [e["value"] for e in level.get("options") or []
+                                        if isinstance(e, dict) and e.get("value")]
+                    if mid == start:   # agy keeps the level across a switch: only the starting model's is its own
+                        entry["default_effort"] = start_level or level.get("currentValue") or ""
+                else:
+                    entry["no_effort"] = True
+            snap["models"].append(entry)
+        _source(snap, "models", "acp session/new + session/set_config_option", len(snap["models"]))
+        snap["default_model"] = model_opt.get("currentValue") or ""
+        _source(snap, "default_model", "acp session/new")
+        cur = next((m for m in snap["models"] if m["id"] == snap["default_model"]), None)
+        snap["default_effort"] = cur["default_effort"] if cur else ""
+
+    quota = _agy_quota(usage_json, names)
+    if quota:
+        snap["quota"] = quota
+        _source(snap, "quota", "agy usage --json", len(quota["groups"]))
+    elif usage_json is not None:
+        snap["errors"].append("agy usage --json: no quota groups in its output")
+
+    if mcp_text is not None:
+        snap["mcp_servers"] = parse_agy_mcp_list(mcp_text)
+        _source(snap, "mcp_servers", "agy mcp list", len(snap["mcp_servers"]))
+    return snap
+
+
+def agy_acp_silent(code: int) -> str:
+    """Why `initialize` got no answer (PEER_CLOSED or TIMEOUT): an agy without
+    `acp`, or one too old to speak it."""
+    what = "exited before it answered initialize" if code == PEER_CLOSED else "did not answer initialize"
+    return f"`agy acp` {what}; {AGY_NEED}"
+
+
+def _agy_too_old(version: str) -> bool:
+    m = re.match(r"(\d+)\.(\d+)", version or "")
+    return m is not None and (int(m.group(1)), int(m.group(2))) < AGY_MIN
+
+
+def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: list[str],
+                 ) -> tuple[dict | None, dict | None, dict[str, dict], bool]:
+    """initialize + session/new in `scratch` with no MCP servers, then each
+    model set once (its answer lists that model's thought levels), then
+    session/close. No prompt is sent. agy saves even this session to its
+    global history, so once the process has ended the conversation is deleted
+    by id (`agy conversations clean -y <id>`, that one only). -> (initialize,
+    session/new, model id -> set_config_option result, signed_out)."""
+    from .drivers import acp   # lazy: drivers.acp imports this module
+    logdir = Path(tempfile.mkdtemp(prefix="fleet-inspect-agy-"))
+    proc = peer = None
+    init = session = None
+    sid = None
+    configs: dict[str, dict] = {}
+    signed_out = False
+    try:
+        proc, peer = spawn_peer(argv + ["acp"], cwd=scratch, env=env, stderr_path=logdir / "agy.err",
+                                on_notification=lambda m, p: None, framing="lines")
+        peer.start()
+        try:
+            init = peer.request("initialize", acp.INITIALIZE, timeout=RPC_TIMEOUT)
+        except RpcError as e:
+            if e.code in (PEER_CLOSED, TIMEOUT):
+                raise RpcError(e.code, agy_acp_silent(e.code)) from e
+            raise
+        try:
+            session = peer.request("session/new", {"cwd": str(scratch), "mcpServers": []}, timeout=RPC_TIMEOUT)
+        except RpcError as e:
+            signed_out = acp.classify_text(e.message) == "auth"
+            raise
+        sid = (session or {}).get("sessionId")
+        if sid:
+            for opt in ((_agy_option(session, "model") or {}).get("options") or []):
+                value = opt.get("value") if isinstance(opt, dict) else None
+                if not value:
+                    continue
+                try:
+                    configs[value] = peer.request("session/set_config_option", {
+                        "sessionId": sid, "configId": "model", "value": value}, timeout=RPC_TIMEOUT)
+                except RpcError as e:
+                    errors.append(f"antigravity could not read the thought levels of {value}: {e.message or e}")
+            try:
+                peer.request("session/close", {"sessionId": sid}, timeout=10.0)
+            except RpcError:
+                pass
+    except RpcError as e:
+        errors.append(f"antigravity acp: {e.message}" if e.code in (PEER_CLOSED, TIMEOUT) else
+                      f"antigravity acp: {e}")
+    except (OSError, ConnectionError) as e:
+        errors.append(f"antigravity acp: {e}")
+    finally:
+        if peer is not None:
+            peer.close()
+        if proc is not None:
+            kill_tree(proc)
+        shutil.rmtree(logdir, ignore_errors=True)
+    if sid:
+        ok, text = _run(argv + ["conversations", "clean", "-y", sid], cwd=str(scratch), env=env, timeout=60.0)
+        if not ok:
+            errors.append(f"agy could not delete inspect's conversation {sid}: {text.split(': ', 1)[-1]}")
+    return init, session, configs, signed_out
+
+
+def _inspect_antigravity() -> dict:
+    argv, err = _cli("agy")
+    if argv is None:
+        snap = normalize_antigravity(None, None, None, None, None, "")
+        snap["errors"].append(err)
+        return snap
+    scratch = paths.fleet_home() / "inspect" / "antigravity"   # fleet's own folder: no session lands in a project
+    try:
+        scratch.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        snap = normalize_antigravity(None, None, None, None, None, "")
+        snap["errors"].append(f"antigravity: could not create {scratch}: {e}")
+        return snap
+    env = {**os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+    ok, vtext = _run(argv + ["--version"], cwd=str(scratch), env=env)
+    if not ok:
+        snap = normalize_antigravity(None, None, None, None, None, "")
+        snap["errors"].append(f"agy {vtext}")
+        return snap
+    version = _version_of(vtext)
+    errors: list[str] = []
+    acp_errors: list[str] = []
+    if _agy_too_old(version):   # no `agy acp` to probe: the models stay unknown
+        acp_errors.append(f"agy {version} is older than 1.5; {AGY_NEED}")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = {key: pool.submit(_run, argv + args, cwd=str(scratch), env=env, timeout=60.0)
+                for key, args in (("usage", ["usage", "--json"]), ("mcp", ["mcp", "list"]))}
+        acp_run = None if acp_errors else pool.submit(_agy_session, argv, scratch, env, acp_errors)
+        texts: dict[str, str | None] = {}
+        for key, f in futs.items():
+            good, text = f.result()
+            texts[key] = text if good else None
+            if not good:
+                errors.append(f"agy {text}")
+        init, session, configs, signed_out = acp_run.result() if acp_run else (None, None, {}, False)
+    if texts["usage"] is not None:
+        try:
+            json.loads(texts["usage"])
+        except ValueError:
+            errors.append("agy usage --json: output is not JSON")
+            texts["usage"] = None
+    errors += acp_errors
+    snap = normalize_antigravity(init, session, configs, texts["usage"], texts["mcp"], version)
+    if signed_out:
+        snap["auth"]["logged_in"] = False
+    snap["errors"] += errors
+    return snap
+
+
 # -- Claude Code ---------------------------------------------------------------
 
 def _read_json(path: Path) -> Any:
@@ -846,13 +1079,18 @@ def _inspect(harness: str, *, refresh: bool, registry: dict | None) -> dict:
             snap = _inspect_codex()
         elif harness == "grok":
             snap = _inspect_grok()
+        elif harness == "antigravity":
+            snap = _inspect_antigravity()
         elif harness == "claude":
             snap = _inspect_claude(registry if registry is not None else _load_registry())
         else:
             snap = _inspect_shallow(harness, registry if registry is not None else _load_registry())
         snap = _scrub(snap)
-        if not snap["errors"]:
-            _write_cache(snap)  # a failure must not stick for 24 h
+        # A failure must not stick for 24 h. But an Antigravity snapshot with
+        # models is kept with its other errors (shown, not blocking): each probe
+        # opens an `agy acp` session that agy saves as a conversation.
+        if not snap["errors"] or (harness == "antigravity" and snap["models"]):
+            _write_cache(snap)
         return snap
     except Exception as e:  # inspect() is a status probe: report, don't raise
         snap = _empty(harness)
@@ -861,11 +1099,16 @@ def _inspect(harness: str, *, refresh: bool, registry: dict | None) -> dict:
 
 
 def inspect_all(*, refresh: bool = False, registry: dict | None = None) -> list[dict]:
-    """codex, grok, claude, then a shallow entry per other registry provider."""
+    """codex, grok, claude, antigravity (only when a registry provider uses it), then a
+    shallow entry per other registry provider."""
     reg = registry if registry is not None else _load_registry()
-    names = list(BIG_THREE)
-    for name in ((reg or {}).get("providers") or {}):
-        if name not in names:
+    providers = (reg or {}).get("providers") or {}
+    # Antigravity is deep, but a machine without it gets no entry (and no error line)
+    # unless a registry provider uses its adapter; that provider is covered by it.
+    uses_agy = {n for n, e in providers.items() if isinstance(e, dict) and e.get("adapter") == "antigravity"}
+    names = [n for n in BIG_THREE if n != "antigravity" or uses_agy]
+    for name in providers:
+        if name not in names and name not in uses_agy:
             names.append(name)
     return [inspect(n, refresh=refresh, registry=reg) for n in names]
 
@@ -880,6 +1123,17 @@ def _names(items: list, limit: int = 12) -> str:
     return shown + (f", +{len(names) - limit} more" if len(names) > limit else "")
 
 
+def _group_quota(g: dict) -> str:
+    """One Antigravity quota group: "Name: weekly 99.8% left (resets T), 5h 99% left (resets T)"."""
+    parts = []
+    for label, key in (("weekly", "weekly"), ("5h", "five_hour")):
+        left = g.get(f"{key}_remaining_percent")
+        if left is not None:
+            reset = g.get(f"{key}_reset")
+            parts.append(f"{label} {left:g}% left" + (f" (resets {reset})" if reset else ""))
+    return f"{g.get('name', '?')}: " + (", ".join(parts) or "no figures")
+
+
 def format_snapshot(snap: dict) -> str:
     lines = [f"== {snap['harness']} {snap.get('version') or '(version unknown)'}  (checked {snap['checked_at']})"]
     auth = snap.get("auth") or {}
@@ -888,7 +1142,9 @@ def format_snapshot(snap: dict) -> str:
         extra = ", ".join(x for x in (auth.get("method"), auth.get("plan")) if x)
         lines.append(f"login: {state}" + (f" ({extra})" if extra else ""))
     q = snap.get("quota") or {}
-    if q:
+    if q.get("groups"):
+        lines.append("quota: " + "; ".join(_group_quota(g) for g in q["groups"]))
+    elif q:
         bits = []
         for key in ("primary", "secondary"):
             w = q.get(key) or {}
@@ -909,7 +1165,8 @@ def format_snapshot(snap: dict) -> str:
     if snap["models"]:
         lines.append(f"models ({len(snap['models'])}):")
         for m in snap["models"]:
-            eff = ", ".join(m["efforts"]) if m["efforts"] else "no effort levels"
+            eff = ", ".join(m["efforts"]) if m["efforts"] else (
+                "no effort" if m.get("no_effort") else "no effort levels")
             dflt = f" [default {m['default_effort']}]" if m["default_effort"] else ""
             out = " (not in plan)" if m["id"] in excluded else ""
             lines.append(f"  {m['id']}: {eff}{dflt}{out}")

@@ -104,7 +104,7 @@ flat-rate subscriptions, so the per-token rung was never touched.
   after — turning self-cost baselines and dispatch overhead into measured
   numbers instead of estimates. A `review_after` date field
   flags providers whose access terms are scheduled to change.
-- **Live workers (Codex, Grok Build).** Instead of a fire-and-forget command,
+- **Live workers (Codex, Grok Build, Antigravity).** Instead of a fire-and-forget command,
   a worker can be a live session the supervisor can message mid-task and wake
   when it goes idle, that you can watch and join in the vendor's own app, and
   that can message back (or ask you something, via the supervisor). Model and
@@ -253,15 +253,15 @@ workers with their state, activity and messages. See
 
 ## Live workers
 
-Providers with `"live": true` in the registry (`codex` and `grok`; `/fleet-init`
-and the example file set it) start as **live sessions**: `fleet-dispatch.sh`
+Providers with `"live": true` in the registry (`codex`, `grok` and `antigravity`;
+`/fleet-init` and the example file set it) start as **live sessions**: `fleet-dispatch.sh`
 (or the `fleet_start` MCP tool) starts a small detached *pilot* process that
 holds one vendor session open. The `DISPATCHED` block adds `NAME` (`codex-1`),
 `MODE` and `WATCH`. A provider with `"live": false`, or with no `live` field
 at all, stays one-shot, and the one-shot path, its output and its tests are
 unchanged. **Upgrading from 0.7 or earlier:** your registry has no `live`
 field, so your workers stay one-shot until you run `/fleet-init` (which offers
-it) or add `"live": true` to the `codex` or `grok` entry. There is **no always-on
+it) or add `"live": true` to the `codex`, `grok` or `antigravity` entry. There is **no always-on
 fleet service**: a pilot lives only while its worker does, survives the Claude
 session closing, closes an IDLE worker after `FLEET_IDLE_TIMEOUT` (2 h), and
 stops a RUNNING one that has shown no activity for `FLEET_STALL_TIMEOUT` (1 h:
@@ -273,6 +273,7 @@ the vendor session stays in its history.
 | Harness | Shared mode (default) | Private mode (fallback) |
 |---|---|---|
 | Codex | The pilot connects to the Codex app-server daemon, so you can join the thread live in `codex agents`, and turns you type there are seen by the pilot. The Codex desktop app lists it too, under Recents (with Codex's own short title, not under a project), but the app runs its own private Codex server, so it can't join a running worker: anything typed there while the worker runs is a separate run that fleet never sees. Once the worker has finished or been handed off, you can carry on in the desktop app like any other thread. If the daemon restarts (a Codex auto-update does this), the pilot notices within about a minute, reconnects and resumes the thread. A turn of the worker's that was running at that moment is ended as failed. | A private `codex app-server`; not joinable live, but saved in Codex's history (`codex resume <id>`). |
+| Antigravity | No shared mode: Antigravity has no daemon to share, so fleet always runs its own `agy acp`. The worker **can't be joined while fleet runs it**: a second `agy --conversation <id>` is not refused, but its writes and the worker's interleave into a garbled conversation, so don't open it. Pick the worker up after `fleet_handoff`: from the worker's folder, run `agy --conversation <id>` (the id is in the `WATCH` line). The Antigravity desktop app keeps its own conversations and doesn't see CLI ones, so it never lists a fleet worker. | A private `agy acp`; the conversation is saved in agy's history (`agy conversations list`, `agy --conversation <id>`). Always this mode. |
 | Grok Build | Fleet asks for Grok's leader (`grok agent --leader stdio`), but Grok 2.0.15 ignores `--leader` while its background service runs, so fleet's own Grok process holds the session. It is **not** listed in `grok dashboard`, and `grok --resume <id>` refuses while fleet runs it ("open in another Grok window"; you can fork it there instead). To join, have Claude hand it off (`fleet_handoff`), then run `grok --resume <id>` from the worker's folder, as the `WATCH` line says. | A private `grok agent --no-leader stdio`; saved in Grok's history (`grok -r <id>`). |
 
 In `grok dashboard`, the input box at the bottom starts a **new** agent in the
@@ -280,7 +281,7 @@ dashboard's own folder; it does not reach a fleet worker.
 
 The `MODE` and `WATCH` lines say which one is active; fleet never claims
 visibility that is not there. `FLEET_CODEX_MODE=private` /
-`FLEET_GROK_MODE=private` force the fallback. In either mode,
+`FLEET_GROK_MODE=private` force the fallback (Antigravity is always private). In any mode,
 `scripts/fleet-run.cmd watch <name>` shows that worker's live activity (its events,
 not its inbox; add `--from-start` for the earlier ones; it ends when the worker
 finishes). `scripts/fleet-run.cmd watch` tails your own inbox (a short wake-up
@@ -301,9 +302,61 @@ active, holds the supervisor's messages to that worker (**you outrank Claude
 inside a worker**) and tells the supervisor; it resumes after
 `FLEET_USER_QUIET` (5 min) of silence, or as soon as you tell Claude to.
 **Grok:** live takeover is not possible on Grok 2.0.15 (see above); hand the
-worker off first. To take a worker over for good, ask Claude to hand it off
+worker off first. **Antigravity:** live takeover is not possible either (see
+the table); hand the worker off, then `agy --conversation <id>` from its
+folder. To take a worker over for good, ask Claude to hand it off
 (`fleet_handoff`): fleet stops injecting and closes its connection, the task is
 ledgered as `handed-off`, and from then on it is your session.
+
+### Antigravity workers
+
+An Antigravity worker is `agy acp` (the Agent Client Protocol over stdio),
+tested on `agy` 1.5.32. What is specific to it:
+
+- **Model and thought level.** Fleet's *effort* is Antigravity's thought level,
+  and it differs per model: on the tested plan Neon and Hydrogen take
+  low/medium/high/xhigh, Carbon and the Claude models take low/medium/high, and
+  the Orchestrator models take none. `fleet inspect antigravity` lists each
+  model's levels. A session starts on Gemini 4 Neon at high, and agy keeps the
+  current level when you switch to a model that takes it, so a worker started
+  without an effort runs high on any model that takes high (only Neon's default
+  is shown as its own). An effort you type that the model doesn't take is
+  an error; a registry `default_effort` or `effort_by_task_type` effort that the
+  chosen model doesn't take is dropped for that start with a warning (agy's own
+  default applies), so one provider-wide default stays usable across the
+  model list. `fleet_set` changes the model and effort at once; after a model
+  change, the effort you chose is re-applied if the new model takes it;
+  otherwise it is dropped (with a notice) and agy picks one the model takes.
+  With no effort chosen, agy picks the level (agy 1.5.32 keeps the current one
+  when the new model takes it). Either way `fleet_who` shows what the session runs.
+- **Steer and interrupt.** A message to a running worker is a second prompt:
+  Antigravity ends the first at once and carries on in the new one, in the same
+  driver turn. Interrupt sends `session/cancel`. Permission requests are
+  answered **allow-once**, one by one (never allow-always), and each shows as a
+  `system` event; fleet does not use `--dangerously-skip-permissions` for live
+  workers.
+- **Your own `agy` setup loads into the worker.** Workers are not isolated from
+  your `agy` MCP servers and hooks (as Codex and Grok workers load theirs).
+  Fleet's injected server is named `fleet`; if `agy mcp list` already shows one
+  named `fleet`, starting a worker warns that it may clash.
+- **Environment.** Fleet sets `AGY_CLI_DISABLE_AUTO_UPDATE=true` for its own
+  `agy` processes (workers and inspect), so the binary doesn't update under a
+  running worker. On Windows, fleet also looks for
+  `%LOCALAPPDATA%\agy\bin\agy.exe` when `agy` isn't on `PATH` yet, as in a
+  Claude desktop app started before you installed `agy`. `FLEET_CLI_AGY` (a JSON
+  array) overrides both.
+- **Inspect.** `fleet inspect antigravity` reports the version, plan, models
+  with their thought levels, quota by group (Gemini; Claude and GPT, each with
+  a weekly and a 5-hour bucket, from `agy usage --json`) and your `agy` MCP
+  servers; `fleet recommend` shows each model's group quota. Fleet sends no
+  prompt, so none of it uses quota. Each inspect (cached for about a day) opens
+  one `agy acp` session without a prompt from its own folder under `~/.fleet`,
+  and `agy` saves even that as an untitled conversation in its global
+  `agy conversations list`. Inspect deletes that one conversation by id when it
+  is done (`agy conversations clean -y <id>`, nothing else); if it can't, the
+  error says so. `fleet inspect --all` lists Antigravity only when a registry
+  provider uses the `antigravity` adapter; before that, run
+  `fleet-run.cmd inspect antigravity --refresh`.
 
 ### Messaging
 
@@ -366,7 +419,8 @@ workspace). Grok workers have no filesystem sandbox, so a worker that
 deliberately writes bus files is out of scope, as is a worker that deliberately
 damages the repo today. Permissions are unchanged from one-shot mode: Codex
 `workspace-write` with no approvals; Grok permission requests auto-allowed
-exactly as `--always-approve` does, nothing broader. Approval requests are not
+exactly as `--always-approve` does, nothing broader; Antigravity permission
+requests answered allow-once, one at a time. Approval requests are not
 forwarded to you.
 
 > **Live workers: live-verified status (2026-12-14, Windows 11, fleet 0.8.0).**
@@ -400,6 +454,20 @@ forwarded to you.
 >   **Non-xAI models:** on this plan only Cursor's composer-2.5 ran. Claude,
 >   GPT, GLM and Kimi models were "not included in your weekly usage" without
 >   credits. Fleet reports that as a plan error with no cooldown.
+> - **Antigravity** (agy 1.5.32, Google AI Pro; checked 2026-12-17). Pass:
+>   - start with an explicit model and thought level (Gemini 4 Hydrogen, low);
+>   - the worker's messages reach the supervisor;
+>   - a mid-turn steer, applied in the same driver turn;
+>   - interrupt;
+>   - `fleet_set` of the model and effort, with the dropped-effort notice and
+>     the effort the session runs shown after a switch;
+>   - a Claude Opus 5.5 worker's `fleet_ask` to a Codex worker;
+>   - `fleet_handoff`, after which `agy --conversation <id>` shows the history;
+>   - `--resume`, which keeps the history (the model and level come back as
+>     agy's defaults, so pass them again);
+>   - inspect, which deletes the one conversation it opens.
+>
+>   **Not available:** live join (see the table above).
 > - **Across workers:** a Codex worker's `fleet_ask` to a Grok worker came back
 >   correct within seconds. A broadcast to idle workers is
 >   held until `fleet_release`.
@@ -419,8 +487,9 @@ Registry: `$FLEET_PROVIDERS` → `./.fleet/providers.json` →
 | `FLEET_MAX_WORKERS_TOTAL` | `4` | Global concurrency cap (per-provider caps live in the registry) |
 | `FLEET_COOLDOWN_SECONDS` | `900` | Per-provider cooldown after a rate limit |
 | `FLEET_CODEX_SANDBOX` | `workspace-write` | Codex sandbox mode |
-| `FLEET_ANTIGRAVITY_PRINT_TIMEOUT` | `45m` | Antigravity `--print-timeout` (agy's own default of 5m is too short for coding tasks) |
-| `FLEET_ANTIGRAVITY_SANDBOX` | (unset) | Set to `1` to pass `--sandbox` to Antigravity workers |
+| `FLEET_ANTIGRAVITY_PRINT_TIMEOUT` | `45m` | One-shot Antigravity `--print-timeout`, so a long run is bounded (the flag applies to one-shot runs only) |
+| `FLEET_ANTIGRAVITY_SANDBOX` | (unset) | Set to `1` to pass `--sandbox` to one-shot Antigravity workers |
+| `FLEET_CLI_<NAME>` | (unset) | A JSON array that replaces the command the live workers and `fleet inspect` run for a CLI, e.g. `FLEET_CLI_AGY='["C:/tools/agy.exe"]'` |
 | `FLEET_LEDGER` | `.fleet-runs/ledger.jsonl` | Outcome ledger path |
 | `FLEET_PROVIDERS` | (search order above) | Explicit registry path |
 | `FLEET_PYTHON` | (probed) | Python interpreter for every fleet script, the MCP server and the hooks; wins over the cache in `~/.fleet/python-path` |
@@ -435,19 +504,26 @@ Registry: `$FLEET_PROVIDERS` → `./.fleet/providers.json` →
 ## Per-provider setup notes
 
 - **Codex:** works out of the box once `codex login` is done. Resume supported.
-- **Antigravity:** requires `agy` **>= 1.1.1** (earlier versions hang on
-  stdin in subprocesses, and 1.0.0 silently dropped stdout under a non-TTY —
-  if a worker reports DONE with an empty FINAL_MESSAGE, check `agy --version`
-  first). Headless prints **one plain-text response** at the end — no JSON
-  output flag, no live progress events, no token/usage reporting — and has
-  **no resumable session** (headless runs never surface their conversation
-  id; `-c` resumes the most recent conversation *globally*, unsafe with
-  concurrent workers) — follow-ups are fresh briefs. Runs unattended via
+- **Antigravity:** for **live workers** (`"live": true`, tested on `agy`
+  1.5.32) see [Antigravity workers](#antigravity-workers). The one-shot path
+  below needs `agy` **>= 1.1.1** (earlier versions hang on stdin in
+  subprocesses, and 1.0.0 silently dropped stdout under a non-TTY — if a worker
+  reports DONE with an empty FINAL_MESSAGE, check `agy --version` first), and
+  **1.5.x** (tested on 1.5.32) whenever it passes an effort.
+  One-shot headless prints **one plain-text response** at the end — fleet
+  doesn't use `agy`'s `--output-format json|stream-json`, so there are no live
+  progress events or token/usage reporting — and has **no resumable session**
+  (`-p` runs never surface their conversation id; `-c` resumes the most recent
+  conversation *globally*, unsafe with concurrent workers) — follow-ups are
+  fresh briefs, so use a live worker when you want to steer or resume. It
+  passes the effort as `--effort`, which needs `agy` 1.5.x (an older `agy`
+  rejects the flag); a one-shot effort is not checked against the model's
+  thought levels (a live worker's is). Runs unattended via
   `--dangerously-skip-permissions`; set `FLEET_ANTIGRAVITY_SANDBOX=1` to add
   `--sandbox`, but note its terminal restrictions can block the brief's
   acceptance commands. The free tier is ~20 requests/day and one agentic task
   can burn several — keep `max_workers` at 1 and expect daily-quota rate
-  limits.
+  limits; paid plans have a quota per model group.
 - **Gemini:** ⚠️ **retired 2026-06-18** for free-tier/AI Pro/Ultra accounts —
   Google stopped serving requests and replaced it with the [Antigravity
   CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
@@ -529,7 +605,8 @@ your installed CLI versions — verify once per provider on a throwaway repo:
 
 1. **Codex** (carried from v1): stdin prompt via `codex exec ... -`; `resume`
    flag placement; JSONL field names; your plan's rate-limit message strings.
-2. **Antigravity:** `agy --version` is >= 1.1.1; that `agy -p` with stdout
+2. **Antigravity:** `agy --version` is >= 1.1.1 (1.5.x for `--effort` and live
+   workers); that `agy -p` with stdout
    redirected to a file actually captures the response on your version (the
    1.0.0 non-TTY stdout drop); that `--dangerously-skip-permissions` runs
    unattended in your environment; daily-quota exhaustion message strings
@@ -595,7 +672,7 @@ fleet/
         ├── fleet-dispatch.sh        provider-agnostic dispatcher
         ├── fleet-status.sh          provider-aware classification
         ├── fleet.py, fleet-run.cmd  live-fleet CLI (start, send, watch, inspect, ...) and its Python-finding launcher
-        ├── fleetlib/                bus, pilots, Codex/Grok drivers, inspect, recommend, MCP server, hooks
+        ├── fleetlib/                bus, pilots, Codex/Grok/Antigravity drivers, inspect, recommend, MCP server, hooks
         ├── launch/                  per-OS launcher for the plugin's MCP server
         ├── registry.py              providers.json reader
         ├── parse_events.py          per-CLI output parsing (JSONL, NDJSON, object, text)

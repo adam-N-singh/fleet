@@ -24,6 +24,7 @@ from fleetlib.state import effective_status, pid_alive, read_state, running_coun
 STUBS = Path(__file__).resolve().parent / "stubs"
 FAKE_CODEX = STUBS / "fake_codex_app.py"
 FAKE_ACP = STUBS / "fake_acp_agent.py"
+FAKE_AGY = STUBS / "fake_agy.py"
 FIX_THREAD = "01a25b84-ad8b-79c1-885e-85d4cab050c6"   # codex_app/thread_start.json
 SUP = "claude-ab12"
 SUPERVISOR = Identity(SUP, "supervisor", None)
@@ -36,6 +37,8 @@ REGISTRY = {
                   "effort_by_task_type": {"review": "high"}, "max_workers": 2},
         "grok": {"enabled": True, "adapter": "grok", "access": "subscription", "live": True,
                  "max_workers": 2},
+        "agy": {"enabled": True, "adapter": "antigravity", "access": "subscription", "live": True,
+                "max_workers": 1},
     }
 }
 
@@ -73,6 +76,7 @@ class Live:
         self.bus_root = tmp_path / "bus"
         self.codex_log = tmp_path / "fake-codex.jsonl"
         self.acp_log = tmp_path / "fake-acp.jsonl"
+        self.agy_log = tmp_path / "fake-agy.jsonl"
         self.reg_path = tmp_path / "providers.json"
         self.registry(REGISTRY)
         env = {k: v for k, v in os.environ.items()
@@ -83,7 +87,9 @@ class Live:
             "CLAUDE_CODE_SESSION_ID": "ab12cd34-0000",
             "FLEET_CLI_CODEX": json.dumps([sys.executable, str(FAKE_CODEX)]),
             "FLEET_CLI_GROK": json.dumps([sys.executable, str(FAKE_ACP)]),
+            "FLEET_CLI_AGY": json.dumps([sys.executable, str(FAKE_AGY)]),
             "FAKE_CODEX_LOG": str(self.codex_log), "FAKE_ACP_LOG": str(self.acp_log),
+            "FAKE_AGY_LOG": str(self.agy_log),
             "FLEET_PILOT_TICK": "0.1", "FLEET_COOLDOWN_SECONDS": "600",
         })
         self.env = env
@@ -617,6 +623,105 @@ def test_grok_lifecycle(live):
     live.control(td, "stop")
     live.wait_status(td, "DONE")
     assert live.pilot_gone(td)
+
+
+def test_antigravity_lifecycle(live):
+    live.script({"prompts": [{"final": "agy did it"}]}, var="FAKE_AGY_SCRIPT")
+    td, r = live.started(provider="agy")
+    assert field(r.stdout, "NAME") == "agy-1"
+    assert field(r.stdout, "MODE") == "private"
+    assert "agy --conversation" in field(r.stdout, "WATCH")
+    live.wait_status(td, "IDLE")
+    msgs = live.sup_inbox(kind="status", sender="agy-1")
+    assert msgs and "agy did it" in msgs[0].body
+    live.control(td, "stop")
+    live.wait_status(td, "DONE")
+    assert live.pilot_gone(td)
+
+
+def test_antigravity_registry_effort_dropped_for_orchestrator(live):
+    reg = json.loads(json.dumps(REGISTRY))
+    reg["providers"]["agy"]["default_effort"] = "high"
+    live.registry(reg)
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, r = live.started("--model", "gemini-pro-orchestrator", provider="agy")
+    warns = [ln for ln in r.stdout.splitlines() if ln.startswith("WARN")]
+    assert any("dropped: gemini-pro-orchestrator takes no effort" in w for w in warns), r.stdout
+    live.wait_status(td, "IDLE")
+    sent = [x for x in read_jsonl(live.agy_log) if x.get("method") == "session/set_config_option"]
+    assert sent and all(x["params"].get("configId") != "thought_level" for x in sent), sent
+
+
+def _agy_status(live, td):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "fleet.py"), "status", "--task-dir", str(td)],
+                       cwd=live.repo, env=live.env, capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_antigravity_effort_dropped_by_a_model_switch_shows_in_state(live):
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "xhigh", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    assert (live.state(td).effort, live.state(td).effort_source) == ("xhigh", "user")
+    live.control(td, "set", model="claude-sonnet-5-5")     # sonnet takes low, medium, high
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5" and live.state(td).effort == "medium")
+    st = live.state(td)
+    assert (st.model_source, st.effort_source) == ("user", "cli default")
+    assert "--model 'claude-sonnet-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
+def test_antigravity_model_switched_but_effort_refused_state_follows_the_session(live):
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "low", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    live.control(td, "set", model="claude-sonnet-5-5", effort="xhigh")   # the model switches, xhigh is refused
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5")
+    st = live.state(td)
+    assert (st.effort, st.effort_source) == ("medium", "cli default")
+    assert wait_until(lambda: [m for m in live.sup_inbox(kind="system") if "could not switch" in m.body])
+    assert "--model 'claude-sonnet-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
+def test_antigravity_model_switch_without_a_chosen_effort_state_follows_the_session(live):
+    # Found live: after a model-only switch the state kept the old effort
+    # ("high" on an Orchestrator, which takes none).
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started("--model", "gemini-4-neon", "--effort", "xhigh", provider="agy")
+    live.wait_turns_done(td, 1, sender="agy-1")
+    live.control(td, "set", model="claude-sonnet-5-5")     # xhigh is dropped: the session runs medium
+    assert wait_until(lambda: live.state(td).model == "claude-sonnet-5-5" and live.state(td).effort == "medium")
+    live.control(td, "set", model="gemini-pro-orchestrator")   # no effort is chosen any more
+    assert wait_until(lambda: live.state(td).model == "gemini-pro-orchestrator" and live.state(td).effort == "")
+    live.control(td, "set", model="claude-opus-5-5")
+    assert wait_until(lambda: live.state(td).model == "claude-opus-5-5" and live.state(td).effort == "medium")
+    assert live.state(td).effort_source == "cli default"
+    assert "--model 'claude-opus-5-5' --effort 'medium'" in _agy_status(live, td)
+
+
+def test_antigravity_start_keeps_the_registry_models_source_and_shows_the_effort_run(live):
+    reg = json.loads(json.dumps(REGISTRY))
+    reg["providers"]["agy"]["default_model"] = "gemini-4-carbon"
+    live.registry(reg)
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started(provider="agy")                      # no model or effort asked for
+    live.wait_turns_done(td, 1, sender="agy-1")
+    assert wait_until(lambda: live.state(td).effort == "high")  # what the session runs
+    st = live.state(td)
+    assert (st.model, st.model_source) == ("gemini-4-carbon", "registry:default_model")
+    assert st.effort_source == "cli default"
+
+
+def test_antigravity_mcp_name_clash_warns(live, tmp_path):
+    listing = tmp_path / "mcp_list.txt"
+    listing.write_text("NAME   TYPE   STATUS   COMMAND/URL\nfleet  stdio  enabled  npx fleet-mcp\n", encoding="utf-8")
+    home = tmp_path / "fresh-home"   # the inspect snapshot is cached per HOME: this one has none yet
+    home.mkdir()
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    live.env.update(HOME=str(home), USERPROFILE=str(home))
+    td, r = live.started(provider="agy", env={"FAKE_AGY_MCP_LIST": str(listing)})
+    assert any("already has an MCP server named 'fleet'" in ln for ln in r.stdout.splitlines()
+               if ln.startswith("WARN")), r.stdout
 
 
 def test_grok_rate_error_in_steered_prompt_reported_once_with_cooldown(live):

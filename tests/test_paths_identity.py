@@ -123,6 +123,62 @@ def test_cli_argv_which(tmp_path, monkeypatch):
     assert os.path.normcase(argv[0]) == os.path.normcase(str(exe))
 
 
+def test_adapter_cli_maps_antigravity_to_agy():
+    assert paths.adapter_cli("antigravity") == "agy"
+    assert paths.adapter_cli("grok") == "grok"
+
+
+def _agy_install(tmp_path, monkeypatch):
+    """A fake %LOCALAPPDATA%\\agy\\bin\\agy.exe with nothing on PATH."""
+    monkeypatch.delenv("FLEET_CLI_AGY", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(paths, "_windows", lambda: True)
+    exe = tmp_path / "agy" / "bin" / "agy.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    return exe
+
+
+def test_cli_argv_falls_back_to_the_agy_install_folder(tmp_path, monkeypatch):
+    exe = _agy_install(tmp_path, monkeypatch)
+    assert paths.cli_argv("agy") == [str(exe)]
+
+
+def test_cli_argv_path_hit_beats_the_agy_fallback(tmp_path, monkeypatch):
+    _agy_install(tmp_path, monkeypatch)
+    name = "agy.cmd" if os.name == "nt" else "agy"
+    on_path = tmp_path / "bin2" / name
+    on_path.parent.mkdir()
+    on_path.write_text("")
+    on_path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(on_path.parent))
+    argv = paths.cli_argv("agy")
+    assert os.path.normcase(argv[0]) == os.path.normcase(str(on_path))
+
+
+def test_cli_argv_agy_fallback_is_windows_only(tmp_path, monkeypatch):
+    _agy_install(tmp_path, monkeypatch)
+    monkeypatch.setattr(paths, "_windows", lambda: False)
+    with pytest.raises(FileNotFoundError, match="agy not found on PATH"):
+        paths.cli_argv("agy")
+
+
+def test_cli_argv_env_override_beats_the_fallback(tmp_path, monkeypatch):
+    _agy_install(tmp_path, monkeypatch)
+    monkeypatch.setenv("FLEET_CLI_AGY", '["x"]')
+    assert paths.cli_argv("agy") == ["x"]
+
+
+def test_cli_argv_agy_missing_everywhere_raises(tmp_path, monkeypatch):
+    monkeypatch.delenv("FLEET_CLI_AGY", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(paths, "_windows", lambda: True)
+    with pytest.raises(FileNotFoundError, match="agy not found on PATH"):
+        paths.cli_argv("agy")
+
+
 # --- identity -------------------------------------------------------------
 
 SID = "707ad462-aaaa-bbbb-cccc-111122223333"

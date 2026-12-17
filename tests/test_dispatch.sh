@@ -241,7 +241,9 @@ expect_contains "$OUT" "COOLDOWN_ACTIVE codex" "--all reports active cooldowns"
 LIVE_REG="$WORK/providers-live.json"
 cat > "$LIVE_REG" <<'EOF'
 {"providers": {"lcodex": {"enabled": true, "adapter": "codex", "access": "subscription",
-                          "default_model": "", "max_workers": 1, "live": true}}}
+                          "default_model": "", "max_workers": 1, "live": true},
+               "lagy": {"enabled": true, "adapter": "antigravity", "access": "subscription",
+                        "max_workers": 1, "live": true}}}
 EOF
 ONESHOT_REG="$WORK/providers-oneshot.json"
 cat > "$ONESHOT_REG" <<'EOF'
@@ -250,6 +252,10 @@ cat > "$ONESHOT_REG" <<'EOF'
 EOF
 FLEET_CLI_CODEX="$("$FLEET_PYTHON" -c 'import json,sys; print(json.dumps([sys.executable, sys.argv[1]]))' "$STUBS/fake_codex_app.py")"
 export FLEET_CLI_CODEX
+# The fake stands in for agy everywhere: without it cli_argv would find the real
+# one in its install folder. Never start a worker or an inspect without it.
+FLEET_CLI_AGY="$("$FLEET_PYTHON" -c 'import json,sys; print(json.dumps([sys.executable, sys.argv[1]]))' "$STUBS/fake_agy.py")"
+export FLEET_CLI_AGY
 export FLEET_BUS="$WORK/bus"
 export FAKE_CODEX_SCRIPT="$WORK/fake-codex-script.json"
 echo '{"turns": [{"fixture": "turn_interrupt.jsonl"}]}' > "$FAKE_CODEX_SCRIPT"
@@ -299,6 +305,22 @@ expect_rc "$RC" 2 "live dispatch with no fleet identity -> exit 2"
 expect_contains "$OUT" "no fleet identity: run this from Claude Code, or set FLEET_AGENT=<supervisor name>" \
   "live dispatch with no fleet identity says how to get one"
 
+# A live provider whose CLI is missing is PROVIDER_UNAVAILABLE (exit 3), as on the
+# one-shot path: fleet.py start makes that check now, so the shell's PATH-only
+# check doesn't refuse a CLI that only fleet can find (agy's install folder).
+NOCODEX_PATH=""
+IFS=: read -ra PATH_PARTS <<< "$PATH"
+for p in "${PATH_PARTS[@]}"; do
+  for c in codex codex.cmd codex.exe codex.bat codex.ps1; do [ -e "$p/$c" ] && continue 2; done
+  NOCODEX_PATH="${NOCODEX_PATH:+$NOCODEX_PATH:}$p"
+done
+OUT="$(unset FLEET_CLI_CODEX
+       PATH="$NOCODEX_PATH" FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 3 "live dispatch with the CLI missing -> exit 3"
+expect_contains "$OUT" "PROVIDER_UNAVAILABLE lcodex: 'codex' CLI is not installed or not on PATH" \
+  "live dispatch with the CLI missing says PROVIDER_UNAVAILABLE"
+expect_not_contains "$OUT" "DISPATCHED" "live dispatch with the CLI missing starts no worker"
+
 OUT="$(FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF" --task-type review)"; RC=$?
 LTID="$(task_id_of "$OUT")"
 [ -n "$LTID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$LTID")
@@ -342,6 +364,20 @@ expect_contains "$OUT" "TASK $LTID" "--all lists live tasks"
 live_kill "$REPO/.fleet-runs/$LTID"
 wait_live_status "$LTID" DONE 10 && pass "stop control ends the live worker as DONE" \
   || fail "stop control ends the live worker as DONE" "$(status "$LTID")"
+
+# Antigravity is a live adapter too. agy is not on this PATH (fleet.py start finds
+# the CLI itself, and FLEET_CLI_AGY is the fake), and agy.sh says "no resume" for
+# one-shot runs: neither may stop a live dispatch in the shell.
+OUT="$(FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lagy --brief "$BRIEF")"; RC=$?
+ATID="$(task_id_of "$OUT")"
+[ -n "$ATID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$ATID")
+expect_rc "$RC" 0 "live antigravity dispatch exits 0"
+expect_contains "$OUT" "DISPATCHED" "live antigravity dispatch via fleet-dispatch.sh launches"
+expect_contains "$OUT" "NAME lagy-1" "live antigravity dispatch prints NAME"
+expect_contains "$OUT" "MODE private" "live antigravity dispatch prints MODE private"
+live_kill "$REPO/.fleet-runs/$ATID"
+wait_live_status "$ATID" DONE 10 && pass "stop control ends the live antigravity worker as DONE" \
+  || fail "stop control ends the live antigravity worker as DONE" "$(status "$ATID")"
 
 # ---------- summary ----------------------------------------------------------
 

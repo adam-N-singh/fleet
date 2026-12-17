@@ -52,26 +52,29 @@
     "antigravity": {
       "enabled": true,
       "adapter": "antigravity",
-      "access": "free",
+      "access": "subscription",
       "default_model": "",
+      "live": true,
+      "default_effort": "",
       "max_workers": 1,
       "cost": {
         "mode": "flat",
-        "notes": "Free tier: ~20 requests/day \u2014 one agentic task can burn several. Paid Antigravity plans raise the cap."
+        "notes": "Google AI Pro/Ultra plan: quota is per model group (Gemini; Claude and GPT), with a weekly and a 5-hour bucket each \u2014 see `fleet inspect antigravity`. The free tier is ~20 requests/day and one agentic task can burn several."
       },
       "strengths": [
+        "live worker over agy acp: message and steer it, pick the model and thought level per task",
+        "Gemini and Claude models behind one Google login",
         "huge context window",
-        "fast (Go binary)",
-        "free tier for occasional mechanical work"
+        "fast (Go binary)"
       ],
       "weaknesses": [
-        "no headless session resume \u2014 follow-ups need fresh briefs",
-        "plain-text output only \u2014 no usage/token reporting",
-        "tight free-tier daily quota (~20 req/day)"
+        "no live join while fleet runs it: pick it up with agy --conversation <id> after fleet_handoff (the desktop app can't see CLI conversations)",
+        "quota is per model group, not per provider; a cooldown still applies to the whole provider",
+        "loads your own agy MCP servers and hooks (not isolated)"
       ],
       "context_window": 1000000,
       "trust": "standard",
-      "notes": "Google's Gemini CLI successor (agy >= 1.1.1 required). Headless prints one plain-text response at the end, so no live progress events. Model via --model or ~/.gemini/antigravity-cli/settings.json.",
+      "notes": "Google Antigravity CLI (the live path is tested on agy 1.5.32; the one-shot path needs agy >= 1.1.1, and agy 1.5.x (tested on 1.5.32) when it passes an effort as --effort, which is not checked against the model's thought levels as a live worker's is). With live true, fleet runs agy acp in private mode. Thought levels differ per model and Orchestrator models take none, so a provider-wide default_effort is dropped with a warning for a model that lacks it \u2014 leave it empty or set one you want. Fleet sets AGY_CLI_DISABLE_AUTO_UPDATE=true for its own agy processes; on Windows it also finds agy in %LOCALAPPDATA%\\agy\\bin when PATH doesn't have it yet. With live false the one-shot adapter runs agy -p: plain-text output, no resume.",
       "soft_weekly_cap": {
         "tasks": 15
       }

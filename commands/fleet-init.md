@@ -47,8 +47,20 @@ Then:
    flag any harness that is not logged in. If a harness cannot be inspected,
    say so and carry on without that data; do not invent it.
 
-   **Live workers.** Codex and Grok can run as *live* workers that
-   Claude Code can steer and message. For these two adapters:
+   `inspect --all` lists Antigravity only when a registry provider already uses
+   the `antigravity` adapter, and a registry that has none yet is the usual case
+   here. So when `agy` is installed (`command -v agy`; on Windows it may be in
+   `%LOCALAPPDATA%\agy\bin` even when the shell's PATH doesn't have it yet),
+   also run
+   `${CLAUDE_PLUGIN_ROOT}/skills/fleet-delegation/scripts/fleet-run.cmd inspect antigravity --refresh`
+   and include its models, thought levels, plan and quota in the summary. Tell
+   the user that each Antigravity inspect opens one session without a prompt
+   (no quota is used), which `agy` saves as an untitled conversation in `agy
+   conversations list`; inspect deletes that one conversation when it is done
+   (an error line says if it couldn't).
+
+   **Live workers.** Codex, Grok and Antigravity can run as *live* workers that
+   Claude Code can steer and message. For these three adapters:
    - Set `"live": true` on the `codex` provider entry (when the user has
      Codex).
    - If the `grok` CLI is present (`command -v grok`) and the registry has no
@@ -56,11 +68,20 @@ Then:
      modelled on the `grok` entry in `providers.example.json`. Leave its
      `enabled` to what the user wants; do not enable what they have no login
      for.
+   - Likewise, if `agy` is present and the registry has no `antigravity` entry
+     yet, add one with `"adapter": "antigravity"` and `"live": true`, modelled
+     on the `antigravity` entry in `providers.example.json` (an entry that
+     already exists just gets `"live": true`). Its efforts are
+     per-model thought levels (an Orchestrator model takes none), so take the
+     `default_effort` choices from the Antigravity inspection and leave it empty
+     if the user doesn't want one; a registry effort that the chosen model lacks
+     is dropped with a warning at start, never an error.
    - For each live provider, **ask the user** for its `default_effort` (one of
      the efforts the inspection listed for its model, or empty for the CLI's
      default), and offer, as optional, an `effort_by_task_type` map (for
      example `{"review": "high", "mechanical": "low"}`). Never pick an effort
-     for them.
+     for them. For Antigravity, offer the levels the inspection lists, not a
+     list of your own.
 
 2. **Research current facts with web search.** For each provider the user has:
    current model names, per-token pricing for API access, context windows, and

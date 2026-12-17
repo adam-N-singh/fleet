@@ -349,8 +349,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("version", help="print the fleet version")
     ins = sub.add_parser("inspect", help="capability snapshot of a harness (models, efforts, tools, ...)")
-    ins.add_argument("harness", nargs="?", help="codex, grok, claude, or a registry provider name")
-    ins.add_argument("--all", action="store_true", help="codex, grok, claude and the other registry providers")
+    ins.add_argument("harness", nargs="?", help="codex, grok, claude, antigravity, or a registry provider name")
+    ins.add_argument("--all", action="store_true", help="codex, grok, claude, antigravity (only when a registry provider uses the antigravity adapter) and the other registry providers")
     ins.add_argument("--refresh", action="store_true",
                      help="ignore the 24 h cache and forget the models found outside your plan")
     ins.add_argument("--forget", action="append", metavar="MODEL",
