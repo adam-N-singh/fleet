@@ -254,8 +254,8 @@ expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
   a server named `fleet`. Permission requests are answered allow-once. Each
   `fleet_inspect` of antigravity (cached about a day) opens one `agy acp` session
   without a prompt, which `agy` saves as an untitled conversation in
-  `agy conversations list` (a global list). No quota is used, and fleet does not
-  clean that conversation up: if the user asks about it, say so. `inspect --all`
+  `agy conversations list` (a global list). No quota is used, and inspect deletes
+  that one conversation by id when done; an error line says if it couldn't. `inspect --all`
   lists antigravity only when a registry provider uses the `antigravity`
   adapter; before that, run `fleet-run.cmd inspect antigravity --refresh`.
 - **Ending one.** `fleet_stop(name)` ends fleet's control and leaves the vendor

@@ -5,6 +5,9 @@ argv:
   usage --json               prints usage.json (or the file named by FAKE_AGY_USAGE)
   mcp list                   prints mcp_list.txt (or the file named by FAKE_AGY_MCP_LIST)
   acp                        newline-delimited JSON-RPC (ACP) on stdio (see FAKE_AGY_NO_ACP)
+  conversations clean -y <id>...
+                             prints "Deleted <n> conversation(s)" (see FAKE_AGY_CLEAN_LOG and
+                             FAKE_AGY_CLEAN_FAIL)
 
 The agent answers from the results recorded in tests/fixtures/antigravity/ (probe_agy_acp.py):
 
@@ -49,6 +52,9 @@ Other env:
   FAKE_AGY_VERSION=<text>     what `--version` prints instead of version.txt
   FAKE_AGY_NO_ACP=exit|hang   an agy without `acp`: `exit` prints an unknown-command line on stderr and
                               exits 1 at once; `hang` reads nothing and answers nothing (for 30 s)
+  FAKE_AGY_CLEAN_LOG=<file>   appends {argv, auto_update} per `conversations clean` call
+  FAKE_AGY_CLEAN_FAIL=1       `conversations clean` prints agy's not-found error for its first id on
+                              stderr and exits 1
 """
 import copy
 import itertools
@@ -291,6 +297,14 @@ def main(argv):
         return 1
     elif argv == ["mcp", "list"]:
         sys.stdout.buffer.write(Path(os.environ.get("FAKE_AGY_MCP_LIST") or FIX / "mcp_list.txt").read_bytes())
+    elif argv[:3] == ["conversations", "clean", "-y"] and len(argv) > 3:
+        clean_log = os.environ.get("FAKE_AGY_CLEAN_LOG")
+        if clean_log:
+            append_json(clean_log, {"argv": argv, "auto_update": os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE")})
+        if os.environ.get("FAKE_AGY_CLEAN_FAIL"):
+            print(f'Error: conversation "{argv[3]}" not found', file=sys.stderr)
+            return 1
+        print(f"Deleted {len(argv) - 3} conversation(s), reclaimed 416.0 KB.")
     elif argv[:1] == ["acp"]:
         env_log = os.environ.get("FAKE_AGY_ENV_LOG")
         if env_log:

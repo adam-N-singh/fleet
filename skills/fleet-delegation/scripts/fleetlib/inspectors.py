@@ -619,6 +619,7 @@ def normalize_antigravity(init: dict | None, session_new: dict | None, configs: 
         snap["auth"] = {"logged_in": True, "method": "", "plan": tier.get("name") or ""}
         _source(snap, "auth", "acp session/new")
         model_opt = _agy_option(session_new, "model") or {}
+        start = model_opt.get("currentValue") or ""
         for o in model_opt.get("options") or []:
             if not isinstance(o, dict) or not o.get("value"):
                 continue
@@ -631,7 +632,8 @@ def normalize_antigravity(init: dict | None, session_new: dict | None, configs: 
                 if level:
                     entry["efforts"] = [e["value"] for e in level.get("options") or []
                                         if isinstance(e, dict) and e.get("value")]
-                    entry["default_effort"] = level.get("currentValue") or ""
+                    if mid == start:   # agy keeps the level across a switch: only the starting model's is its own
+                        entry["default_effort"] = level.get("currentValue") or ""
                 else:
                     entry["no_effort"] = True
             snap["models"].append(entry)
@@ -670,12 +672,15 @@ def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: li
                  ) -> tuple[dict | None, dict | None, dict[str, dict], bool]:
     """initialize + session/new in `scratch` with no MCP servers, then each
     model set once (its answer lists that model's thought levels), then
-    session/close. No prompt is sent. -> (initialize, session/new, model id ->
-    set_config_option result, signed_out)."""
+    session/close. No prompt is sent. agy saves even this session to its
+    global history, so once the process has ended the conversation is deleted
+    by id (`agy conversations clean -y <id>`, that one only). -> (initialize,
+    session/new, model id -> set_config_option result, signed_out)."""
     from .drivers import acp   # lazy: drivers.acp imports this module
     logdir = Path(tempfile.mkdtemp(prefix="fleet-inspect-agy-"))
     proc = peer = None
     init = session = None
+    sid = None
     configs: dict[str, dict] = {}
     signed_out = False
     try:
@@ -719,6 +724,10 @@ def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: li
         if proc is not None:
             kill_tree(proc)
         shutil.rmtree(logdir, ignore_errors=True)
+    if sid:
+        ok, text = _run(argv + ["conversations", "clean", "-y", sid], cwd=str(scratch), env=env, timeout=60.0)
+        if not ok:
+            errors.append(f"agy could not delete inspect's conversation {sid}: {text.split(': ', 1)[-1]}")
     return init, session, configs, signed_out
 
 

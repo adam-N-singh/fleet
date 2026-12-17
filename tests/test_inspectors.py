@@ -258,7 +258,11 @@ def test_normalize_antigravity_models_efforts_and_defaults():
     assert neon["efforts"] == ["low", "medium", "high", "xhigh"] and neon["default_effort"] == "high"
     assert "no_effort" not in neon
     opus = by_id["claude-opus-5-5"]
-    assert opus["efforts"] == ["low", "medium", "high"] and opus["default_effort"] == "medium"
+    # agy keeps the current level across a model switch (live check, agy 1.5.32), so the
+    # level a model shows in inspect's sweep depends on the model before it: only the
+    # session's starting model has a default of its own.
+    assert opus["efforts"] == ["low", "medium", "high"] and opus["default_effort"] == ""
+    assert [m["id"] for m in snap["models"] if m["default_effort"]] == ["gemini-4-neon"]
     orch = by_id["gemini-pro-orchestrator"]
     assert orch["no_effort"] is True and orch["efforts"] == [] and orch["default_effort"] == ""
     assert snap["default_model"] == "gemini-4-neon" and snap["default_effort"] == "high"
@@ -330,6 +334,38 @@ def test_inspect_antigravity_live_uses_scratch_folder_and_closes_it(home, monkey
     env = [json.loads(line) for line in env_log.read_text(encoding="utf-8").splitlines()]
     assert [e["auto_update"] for e in env] == ["true"]
     assert (paths.harness_cache_dir() / "antigravity.json").exists()       # a clean snapshot is cached
+
+
+def agy_probe_sid():
+    return fixture("antigravity/session_new.json")["sessionId"]
+
+
+def test_inspect_antigravity_deletes_its_own_conversation(home, monkeypatch, tmp_path):
+    # agy saves even an unprompted session to its global history: inspect
+    # deletes the one it made, by id, and nothing else.
+    clean_log = tmp_path / "agy-clean.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_CLEAN_LOG=str(clean_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["errors"] == [] and len(snap["models"]) == 8
+    calls = [json.loads(line) for line in clean_log.read_text(encoding="utf-8").splitlines()]
+    assert [c["argv"] for c in calls] == [["conversations", "clean", "-y", agy_probe_sid()]]
+    assert calls[0]["auto_update"] == "true"
+
+
+def test_inspect_antigravity_reports_a_conversation_it_could_not_delete(home, monkeypatch, tmp_path):
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_CLEAN_FAIL="1")
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert len(snap["models"]) == 8
+    (err,) = snap["errors"]
+    assert err.startswith(f"agy could not delete inspect's conversation {agy_probe_sid()}: ")
+    assert err.endswith(f'Error: conversation "{agy_probe_sid()}" not found')
+
+
+def test_inspect_antigravity_without_a_session_deletes_nothing(home, monkeypatch, tmp_path):
+    clean_log = tmp_path / "agy-clean.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_FAIL="session/new", FAKE_AGY_CLEAN_LOG=str(clean_log))
+    inspectors.inspect("antigravity", refresh=True)
+    assert not clean_log.exists()
 
 
 def test_inspect_antigravity_not_signed_in(home, monkeypatch, tmp_path):

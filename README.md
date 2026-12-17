@@ -317,7 +317,10 @@ tested on `agy` 1.5.32. What is specific to it:
   and it differs per model: on the tested plan Neon and Hydrogen take
   low/medium/high/xhigh, Carbon and the Claude models take low/medium/high, and
   the Orchestrator models take none. `fleet inspect antigravity` lists each
-  model's levels and default. An effort you type that the model doesn't take is
+  model's levels. A session starts on Gemini 4 Neon at high, and agy keeps the
+  current level when you switch to a model that takes it, so a worker started
+  without an effort runs high on any model that takes high (only Neon's default
+  is shown as its own). An effort you type that the model doesn't take is
   an error; a registry `default_effort` or `effort_by_task_type` effort that the
   chosen model doesn't take is dropped for that start with a warning (agy's own
   default applies), so one provider-wide default stays usable across the
@@ -346,12 +349,12 @@ tested on `agy` 1.5.32. What is specific to it:
   with their thought levels, quota by group (Gemini; Claude and GPT, each with
   a weekly and a 5-hour bucket, from `agy usage --json`) and your `agy` MCP
   servers; `fleet recommend` shows each model's group quota. Fleet sends no
-  prompt, so none of it uses quota. **Known behaviour:** each inspect (cached
-  for about a day) opens one `agy acp` session without a prompt, and `agy` saves
-  it as an untitled conversation that shows in `agy conversations list` (that
-  list is global, not per folder). Fleet runs it from its own folder under
-  `~/.fleet`, so it doesn't land in your project, and it doesn't clean the
-  conversation up. `fleet inspect --all` lists Antigravity only when a registry
+  prompt, so none of it uses quota. Each inspect (cached for about a day) opens
+  one `agy acp` session without a prompt from its own folder under `~/.fleet`,
+  and `agy` saves even that as an untitled conversation in its global
+  `agy conversations list`. Inspect deletes that one conversation by id when it
+  is done (`agy conversations clean -y <id>`, nothing else); if it can't, the
+  error says so. `fleet inspect --all` lists Antigravity only when a registry
   provider uses the `antigravity` adapter; before that, run
   `fleet-run.cmd inspect antigravity --refresh`.
 
