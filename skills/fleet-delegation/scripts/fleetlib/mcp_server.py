@@ -177,10 +177,11 @@ _TOOLS = [
          {}, (), lambda ident: commands.who(ident), workers=True),
     Tool("fleet_inspect",
          "Capability snapshot of a harness: models with their efforts, tools, skills, MCP servers, "
-         "plugins, hooks, quota. Without harness: codex, grok, claude and every registry provider. "
+         "plugins, hooks, quota. Without harness: codex, grok, claude, antigravity (only when a registry "
+         "provider uses the antigravity adapter; otherwise name it) and every registry provider. "
          "Cached 24 h; refresh=true inspects again and forgets the models earlier workers found "
          "outside the user's plan (`excluded_models`).",
-         {"harness": _s("codex, grok, claude, or a registry provider name", pattern=NAME_PATTERN),
+         {"harness": _s("codex, grok, claude, antigravity, or a registry provider name", pattern=NAME_PATTERN),
           "refresh": {"type": "boolean", "description": "ignore the 24 h cache and forget the models "
                       "found outside the user's plan", "default": False}},
          (), _inspect, errors={"harness": "harness name"}),
@@ -194,8 +195,8 @@ _TOOLS = [
                                    "context:<tokens>"}},
          ("task", "task_type"), _recommend),
     Tool("fleet_start",
-         "Start a worker on a provider with this brief. A live provider (codex or grok with "
-         "\"live\": true) runs as a live session you can message and steer; any other runs one-shot "
+         "Start a worker on a provider with this brief. A live provider (codex, grok or antigravity "
+         "with \"live\": true) runs as a live session you can message and steer; any other runs one-shot "
          "through fleet-dispatch.sh. Model and effort are validated against the harness. An error "
          "saying PROVIDER_UNAVAILABLE or BUSY means: try the next provider in the cascade.",
          {"provider": _s("registry provider name", pattern=NAME_PATTERN),

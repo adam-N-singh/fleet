@@ -23,8 +23,8 @@ Per-provider fields:
 | `soft_weekly_cap` | Optional `{"tasks": N}` and/or `{"tokens": N}`. A self-imposed pacing proxy for invisible subscription limits: `ledger.py usage` reports delegated usage against it, and the supervisor deprioritizes (not blocks) providers approaching it, preserving flat-rate quota for late-week work. Counts *delegated* usage only — the supervisor's own session usage is not in the ledger. |
 | `review_after` | Optional ISO date. Set when a provider's access terms are scheduled to change (plan changes, promo access ending, a model moving to usage credits). `registry.py list` flags REVIEW_DUE once passed. |
 | `notes` | Anything the supervisor should know (auth quirks, silent model fallbacks, etc.). |
-| `live` | Bool. `true` runs the provider as a live session (pilot + vendor session you can message, watch and join) instead of a one-shot command. Only the `codex` and `grok` adapters have a live driver; anything else stays one-shot. Unset means one-shot, so `/fleet-init` and the example file write it explicitly. |
-| `default_effort` | Reasoning effort when none is asked for. Empty means the CLI's own default. Validated against the model's efforts before launch. |
+| `live` | Bool. `true` runs the provider as a live session (pilot + vendor session you can message, watch and join) instead of a one-shot command. Only the `codex`, `grok` and `antigravity` adapters have a live driver; anything else stays one-shot. For `antigravity`, `"live": false` keeps the one-shot `agy -p` adapter (plain-text output, no resume). Unset means one-shot, so `/fleet-init` and the example file write it explicitly. |
+| `default_effort` | Reasoning effort when none is asked for. Empty means the CLI's own default. Checked against the chosen model's efforts before launch: an effort you typed that the model lacks is an error, but one that came from the registry (this field or `effort_by_task_type`) is dropped for that start with a warning and the model's own default applies, so one provider-wide default works across a model list. For `antigravity` the effort is the model's thought level, which differs per model (Orchestrator models take none); `fleet inspect antigravity` lists them. |
 | `effort_by_task_type` | Map of task type to effort (`{"review": "high", "mechanical": "low"}`), consulted before `default_effort` for live workers. |
 | `benchmarks` | List of `{model, note, source, date}` (all strings, `date` ISO `YYYY-MM-DD`). Dated evidence the fit check shows next to your ledger record; label anything that is not your own measurement. |
 
@@ -109,7 +109,7 @@ classification, cooldowns, concurrency, and ledger all work unchanged.
 ## Live adapter contract
 
 A live adapter is a Python **driver** in `scripts/fleetlib/drivers/` (today:
-`codex.py`, `grok.py`) instead of a bash file, selected by the registry
+`codex.py`, `grok.py`, `antigravity.py`) instead of a bash file, selected by the registry
 entry's `adapter` plus `"live": true`. The pilot (`fleetlib/pilot.py`) owns
 everything harness-neutral (state, the message bus, delivery rules, loop
 guards, caps, idle timeout); a driver only speaks one vendor's protocol. The
@@ -117,7 +117,7 @@ contract is `drivers/base.py`'s `Driver` protocol:
 
 | Method | Meaning |
 |---|---|
-| `open()` | Open (or resume) one vendor session; returns session id, `mode` (`shared` = visible in the vendor app, `private` = a fallback) and a human `watch_hint`. Never sends the brief. |
+| `open()` | Open (or resume) one vendor session; returns session id, `mode` (`shared` = visible in the vendor app, `private` = a fallback; Antigravity is always `private`) and a human `watch_hint`. Never sends the brief. |
 | `start_turn(text, model?, effort?)` | Start a turn while none runs; returns its id. A model or effort given here also applies to later turns. |
 | `steer(text)` | Add text to the running turn. Returns False when no turn runs or it ended underneath, and the pilot re-decides the message. |
 | `interrupt()` | End the current turn; the session stays open. |
@@ -146,5 +146,8 @@ steer workers.
 Windows, leader mode, queued mid-turn prompts, per-model efforts, environment
 inheritance) is recorded, with fixtures, in
 `docs/superpowers/specs/2026-12-09-live-fleet-spike-findings.md`; the design is in
-`docs/superpowers/specs/2026-12-09-live-fleet-design.md`. Read the findings
+`docs/superpowers/specs/2026-12-09-live-fleet-design.md`. Antigravity's (`agy acp`: thought
+levels per model, steering by a second prompt, why a running worker can't be joined)
+are in `docs/superpowers/specs/2026-12-16-antigravity-live-spike-findings.md`, and its
+design in `docs/superpowers/specs/2026-12-16-antigravity-live-design.md`. Read the findings
 before writing a driver for another harness.

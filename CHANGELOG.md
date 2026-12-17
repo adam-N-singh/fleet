@@ -2,6 +2,14 @@
 
 This file tracks releases of the fleet plugin, which turns coding agents into supervisors of multi-provider AI coding worker fleets.
 
+## [Unreleased]
+
+- Antigravity live workers (`"live": true` on an `antigravity` provider): fleet runs `agy acp` (tested on agy 1.5.32) in private mode, with model and thought level chosen per task and changeable with `fleet_set`. You can message, steer (a second prompt) and interrupt it, and it can message back; permission requests are answered allow-once. A running worker can't be joined: after `fleet_handoff`, pick it up with `agy --conversation <id>` from the worker's folder (the Antigravity desktop app keeps its own conversations and doesn't see CLI ones). Workers load your own `agy` MCP servers and hooks, and start warns on an MCP server named `fleet`. Upgrading: add `"live": true` to your `antigravity` entry or run `/fleet-init`
+- `fleet inspect antigravity` reports models with their per-model thought levels (Orchestrator models take none), the plan, quota by model group and your `agy` MCP servers, and `fleet recommend` offers Antigravity pairs. It uses no quota, but each inspect (cached about a day) opens one `agy acp` session without a prompt that `agy` saves as an untitled conversation in `agy conversations list` (a global list); fleet doesn't remove it. `fleet inspect --all` lists Antigravity only when a registry provider uses the `antigravity` adapter; before that, run `fleet-run.cmd inspect antigravity --refresh`
+- Efforts are checked per model for every harness: an effort you type that the model doesn't take is an error that lists what it does take, while one that came from the registry (`default_effort`, `effort_by_task_type`) is dropped for that start with a warning, so one provider-wide default stays usable across a model list
+- The live path in `fleet-dispatch.sh` no longer needs the CLI on the shell's PATH: fleet finds `agy` in `%LOCALAPPDATA%\agy\bin` on Windows when PATH doesn't have it yet, and `FLEET_CLI_<NAME>` still wins. `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set for fleet's own `agy` processes
+- The one-shot Antigravity adapter passes the effort as `--effort`; its notes are corrected for agy 1.5 (it still prints plain text and has no resume; use a live worker to steer or resume)
+
 ## [v0.8.0] - 2026-12-09
 
 - Live workers (opt-in per provider): with `"live": true` in the registry, Codex and Grok Build run as live sessions (a detached pilot per worker) that the supervisor can message, steer and wake, and that you can watch and join in the vendor's own app; falls back to a private, resumable session when the shared one is not available. Upgrading: an existing registry has no `live` field, and an unset `live` means one-shot, so nothing changes until you run `/fleet-init` or add `"live": true` to the codex or grok entry

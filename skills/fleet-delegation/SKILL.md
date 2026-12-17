@@ -200,15 +200,15 @@ one? Wait, or take the task back and treat partial changes as untrusted.
 
 ## Live workers
 
-A provider whose registry entry has `"live": true` (codex and grok; `/fleet-init`
-writes it) runs as a **live session** instead of a one-shot command: a small
+A provider whose registry entry has `"live": true` (codex, grok and antigravity;
+`/fleet-init` writes it) runs as a **live session** instead of a one-shot command: a small
 detached pilot process keeps the vendor session open, so you can message it
 mid-task, wake it after it finishes, and the user can watch it (and, for Codex,
 join it) outside Claude Code. `fleet-dispatch.sh` and the `fleet_start` MCP tool both start
 one; set `"live": false` to keep a provider one-shot. An entry with no `live`
 field is one-shot too: a registry written before 0.8 has none, so if the user
 expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
-`/fleet-init` or add `"live": true` to the codex or grok entry.
+`/fleet-init` or add `"live": true` to the codex, grok or antigravity entry.
 
 - **Visible and joinable.** Pass on the `WATCH` line as it is. The user joins a
   running Codex worker in `codex agents`: typing there gives you a `user`
@@ -220,6 +220,12 @@ expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
   dashboard`; `grok --resume` refuses); the user joins after `fleet_handoff`,
   with `grok --resume <id>` from the worker's folder. Never send the user to
   `grok dashboard` to reach a fleet worker: its input box starts a new agent.
+  An Antigravity worker (always private mode) cannot be joined while fleet runs
+  it either: a second `agy --conversation <id>` is not refused, but it
+  interleaves with the worker and garbles the conversation, so never suggest
+  it. After `fleet_handoff` the user runs `agy --conversation <id>` from the
+  worker's folder. The Antigravity desktop app keeps its own conversations and
+  never sees CLI ones, so don't send the user there.
   The `DISPATCHED` block says which `MODE` is active: `shared` or `private` (a
   fallback; still saved in the vendor's history and resumable, and
   `fleet-run.cmd watch <name>` shows the worker's live activity, not its
@@ -243,6 +249,15 @@ expects live workers and dispatch prints no `NAME`/`MODE`, tell them to run
   `fleet_recommend`; every one has a `fleet.py` subcommand too. Workers get
   only `fleet_send`, `fleet_inbox`, `fleet_ask` and `fleet_who`: they can
   message but never start, stop or steer workers.
+- **Antigravity specifics.** Its workers are not isolated from the user's own
+  `agy` MCP servers and hooks; starting one warns if `agy mcp list` already has
+  a server named `fleet`. Permission requests are answered allow-once. Each
+  `fleet_inspect` of antigravity (cached about a day) opens one `agy acp` session
+  without a prompt, which `agy` saves as an untitled conversation in
+  `agy conversations list` (a global list). No quota is used, and fleet does not
+  clean that conversation up: if the user asks about it, say so. `inspect --all`
+  lists antigravity only when a registry provider uses the `antigravity`
+  adapter; before that, run `fleet-run.cmd inspect antigravity --refresh`.
 - **Ending one.** `fleet_stop(name)` ends fleet's control and leaves the vendor
   session in its history. `fleet_handoff(name)` is for "you take this one":
   it is ledgered as `handed-off` with whatever was verified, and from then on
@@ -309,7 +324,13 @@ Resolved in this order, and always announced:
 Both are validated against the harness's real capabilities
 (`fleet_inspect`) before launch: an unknown model or an effort the model does
 not support is an error that lists the valid ones (Grok: unlisted model ids are
-warned about, not refused, since Grok accepts them). **The model list always
+warned about, not refused, since Grok accepts them). Efforts are checked **per
+model**. For Antigravity the effort is the model's thought level (e.g. Neon:
+low to xhigh; Carbon and Claude: low to high; Orchestrator models: none). An
+effort the user asked for that the model doesn't take is an error. One from the
+registry (`effort_by_task_type`, then `default_effort`) is dropped for that start
+with a warning and the model's own default applies, so say so when you see the
+warning. **The model list always
 comes from the harness, never from your memory; never invent ids.** Grok Build
 also lists non-xAI models (Gemini, GPT, Claude and others), but **the user's
 plan decides which of them run**: one the plan excludes fails with "not included
@@ -327,7 +348,9 @@ prints the resolved values and where each came from.
 
 Change them mid-session with `fleet_set(name, model?, effort?)`: it applies from
 the next turn (Grok: if the session supports model selection; otherwise it is
-reported as unsupported).
+reported as unsupported; Antigravity: at once, and after a model change the
+effort is re-applied if the new model takes it, otherwise dropped with a
+notice).
 
 ## Fit check
 
@@ -368,13 +391,14 @@ brief's acceptance commands, and run the
 If verification fails:
 - **Small fix:** do it yourself — faster than a round trip.
 - **Substantive rework, provider supports resume** (codex, opencode, claude,
-  grok, cursor, qwen, droid): write a
+  grok, cursor, qwen, droid; antigravity only as a live worker, where you just
+  `fleet_send` it the follow-up): write a
   short follow-up brief stating exactly what's wrong, then
   `--resume <SESSION_ID>`. Max 2 rounds, then take over. Keep follow-up briefs
   additive — state what to change without restating or rewriting the original
   brief, so the worker-side prompt cache of the session prefix stays warm
   (cache hits are the cheapest tokens there are).
-- **Substantive rework, no resume** (antigravity, gemini, copilot, amp):
+- **Substantive rework, no resume** (one-shot antigravity, gemini, copilot, amp):
   dispatch a fresh brief that
   includes a summary of the prior round's diff and what to change.
 
@@ -395,7 +419,7 @@ Pull cost/tokens from the status output's USAGE line when present (opencode
 and claude report cost directly; codex, gemini, cursor, qwen, and grok report
 tokens — compute cost
 from the registry's per-token prices for API providers; omit for flat-rate).
-Plain-text providers (antigravity, copilot, amp) and droid report no usage at
+Plain-text providers (one-shot antigravity, copilot, amp) and droid report no usage at
 all — ledger the outcome without cost/tokens, or add `--wall-seconds` only;
 for usage-billed ones (amp, droid) check the provider dashboard when true-cost
 accounting matters.
