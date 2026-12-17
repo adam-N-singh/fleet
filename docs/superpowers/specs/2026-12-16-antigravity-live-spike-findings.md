@@ -124,3 +124,52 @@ own `fleetlib.jsonrpc` helper. Setup:
   remaining fraction and a reset time. It uses no quota and needs no prompt.
 - **`--hub`** serves the CLI's own web UI for a session you start yourself. It
   does not attach to another process's session.
+
+## Build-time findings (live check, 2026-12-17)
+
+Same setup: agy 1.5.32, Google AI Pro, Windows 11. Fleet ran its own workers
+from the `feat/antigravity-live` branch.
+
+- **Live worker.** A start on Gemini 4 Hydrogen at low ran in private mode
+  with the WATCH line; the worker called `fleet_who`, messaged the supervisor
+  and went IDLE with its reply. A message sent mid-turn ended the first prompt
+  at once, and agy restarted its answer with the new instruction in the same
+  driver turn (one `turn_completed`). An interrupt ended the turn as
+  `cancelled`. On Claude Opus 5.5 the worker asked a Codex worker a question
+  with `fleet_ask` and got the right answer; each message to an idle worker was
+  held until `fleet_release`, as for Codex and Grok.
+- **Thought level across a model switch.** agy keeps the current level when the
+  new model takes it, and otherwise picks one: Neon high → Sonnet high;
+  Hydrogen xhigh → Sonnet high; low → Carbon low; → an Orchestrator: none;
+  Orchestrator → Opus medium; → Neon high. A new session starts on Gemini 4
+  Neon at high, so a worker started without an effort runs high on any model
+  that takes it, and the level each model shows in inspect's sweep depends on
+  the model before it (inspect now shows a default for the starting model
+  only). Found and fixed: after a model-only switch with no effort chosen,
+  fleet kept showing the old effort ("high" on an Orchestrator); the driver now
+  reports what the session runs, and the fix was checked live (Orchestrator:
+  none, then Opus: medium).
+- **Unknown 1, error texts.** No quota or sign-in error happened: not seen.
+  `classify` keeps the spike's patterns.
+- **Unknown 2, inspect history.** agy saves even an unprompted `session/new` in
+  its global `agy conversations list` (one untitled ~416 KB entry per inspect,
+  whatever the folder). `agy conversations clean -y <id>` deletes one by id as
+  soon as the `agy acp` process has ended: exit 0 and "Deleted 1
+  conversation(s)"; an unknown id exits 1 with `Error: conversation "<id>" not
+  found`. On the user's choice, inspect now deletes its own conversation, and a
+  real `inspect --refresh` left the list unchanged. The five that earlier runs
+  had left were deleted on the user's yes.
+- **Unknown 3, resume.** `session/resume` keeps the history (the resumed worker
+  quoted the earlier answer) but not the model or level: it came back on
+  Gemini 4 Neon at high, not the Claude Opus 5.5 it last ran. Pass `--model`
+  and `--effort` again with `--resume`; fleet applies them.
+- **Unknown 4, POSIX install path.** Not checked (Windows only).
+- **Unknown 5, auto-update.** `agy --version` printed 1.5.32 before and after,
+  and the binary was unchanged.
+- **Handoff.** After `fleet_handoff` the worker's `agy acp` exited, and
+  `agy --conversation <id>` from the worker's folder showed the whole history
+  in order. On its first interactive run agy asks for a colour scheme first;
+  its status line showed agy's own default model (Gemini 4 Neon · high), not
+  the worker's last one. An interactive agy left open while fleet resumed the
+  same session ran beside it; both were idle, and the history stayed coherent
+  (checked by a later turn), but quit agy before giving a session back to fleet.

@@ -454,7 +454,20 @@ forwarded to you.
 >   **Non-xAI models:** on this plan only Cursor's composer-2.5 ran. Claude,
 >   GPT, GLM and Kimi models were "not included in your weekly usage" without
 >   credits. Fleet reports that as a plan error with no cooldown.
-> - **Antigravity** (TODO(Task 9): `agy` version, date, plan and what passed)
+> - **Antigravity** (agy 1.5.32, Google AI Pro; checked 2026-12-17). Pass:
+>   - start with an explicit model and thought level (Gemini 4 Hydrogen, low);
+>   - the worker's messages reach the supervisor;
+>   - a mid-turn steer, applied in the same driver turn;
+>   - interrupt;
+>   - `fleet_set` of the model and effort, with the dropped-effort notice and
+>     the effort the session runs shown after a switch;
+>   - a Claude Opus 5.5 worker's `fleet_ask` to a Codex worker;
+>   - `fleet_handoff`, after which `agy --conversation <id>` shows the history;
+>   - `--resume`, which keeps the history (the model and level come back as
+>     agy's defaults, so pass them again);
+>   - inspect, which deletes the one conversation it opens.
+>
+>   **Not available:** live join (see the table above).
 > - **Across workers:** a Codex worker's `fleet_ask` to a Grok worker came back
 >   correct within seconds. A broadcast to idle workers is
 >   held until `fleet_release`.
