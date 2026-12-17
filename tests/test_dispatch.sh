@@ -305,6 +305,22 @@ expect_rc "$RC" 2 "live dispatch with no fleet identity -> exit 2"
 expect_contains "$OUT" "no fleet identity: run this from Claude Code, or set FLEET_AGENT=<supervisor name>" \
   "live dispatch with no fleet identity says how to get one"
 
+# A live provider whose CLI is missing is PROVIDER_UNAVAILABLE (exit 3), as on the
+# one-shot path: fleet.py start makes that check now, so the shell's PATH-only
+# check doesn't refuse a CLI that only fleet can find (agy's install folder).
+NOCODEX_PATH=""
+IFS=: read -ra PATH_PARTS <<< "$PATH"
+for p in "${PATH_PARTS[@]}"; do
+  for c in codex codex.cmd codex.exe codex.bat codex.ps1; do [ -e "$p/$c" ] && continue 2; done
+  NOCODEX_PATH="${NOCODEX_PATH:+$NOCODEX_PATH:}$p"
+done
+OUT="$(unset FLEET_CLI_CODEX
+       PATH="$NOCODEX_PATH" FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF")"; RC=$?
+expect_rc "$RC" 3 "live dispatch with the CLI missing -> exit 3"
+expect_contains "$OUT" "PROVIDER_UNAVAILABLE lcodex: 'codex' CLI is not installed or not on PATH" \
+  "live dispatch with the CLI missing says PROVIDER_UNAVAILABLE"
+expect_not_contains "$OUT" "DISPATCHED" "live dispatch with the CLI missing starts no worker"
+
 OUT="$(FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lcodex --brief "$BRIEF" --task-type review)"; RC=$?
 LTID="$(task_id_of "$OUT")"
 [ -n "$LTID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$LTID")

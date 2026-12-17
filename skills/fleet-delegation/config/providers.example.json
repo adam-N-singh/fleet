@@ -74,7 +74,7 @@
       ],
       "context_window": 1000000,
       "trust": "standard",
-      "notes": "Google Antigravity CLI (the live path is tested on agy 1.5.32; the one-shot path needs agy >= 1.1.1). With live true, fleet runs agy acp in private mode. Thought levels differ per model and Orchestrator models take none, so a provider-wide default_effort is dropped with a warning for a model that lacks it \u2014 leave it empty or set one you want. Fleet sets AGY_CLI_DISABLE_AUTO_UPDATE=true for its own agy processes; on Windows it also finds agy in %LOCALAPPDATA%\\agy\\bin when PATH doesn't have it yet. With live false the one-shot adapter runs agy -p: plain-text output, no resume.",
+      "notes": "Google Antigravity CLI (the live path is tested on agy 1.5.32; the one-shot path needs agy >= 1.1.1, and agy 1.5.x (tested on 1.5.32) when it passes an effort as --effort, which is not checked against the model's thought levels as a live worker's is). With live true, fleet runs agy acp in private mode. Thought levels differ per model and Orchestrator models take none, so a provider-wide default_effort is dropped with a warning for a model that lacks it \u2014 leave it empty or set one you want. Fleet sets AGY_CLI_DISABLE_AUTO_UPDATE=true for its own agy processes; on Windows it also finds agy in %LOCALAPPDATA%\\agy\\bin when PATH doesn't have it yet. With live false the one-shot adapter runs agy -p: plain-text output, no resume.",
       "soft_weekly_cap": {
         "tasks": 15
       }

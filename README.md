@@ -491,14 +491,17 @@ Registry: `$FLEET_PROVIDERS` → `./.fleet/providers.json` →
   1.5.32) see [Antigravity workers](#antigravity-workers). The one-shot path
   below needs `agy` **>= 1.1.1** (earlier versions hang on stdin in
   subprocesses, and 1.0.0 silently dropped stdout under a non-TTY — if a worker
-  reports DONE with an empty FINAL_MESSAGE, check `agy --version` first).
+  reports DONE with an empty FINAL_MESSAGE, check `agy --version` first), and
+  **1.5.x** (tested on 1.5.32) whenever it passes an effort.
   One-shot headless prints **one plain-text response** at the end — fleet
   doesn't use `agy`'s `--output-format json|stream-json`, so there are no live
   progress events or token/usage reporting — and has **no resumable session**
   (`-p` runs never surface their conversation id; `-c` resumes the most recent
   conversation *globally*, unsafe with concurrent workers) — follow-ups are
   fresh briefs, so use a live worker when you want to steer or resume. It
-  passes the effort as `--effort`. Runs unattended via
+  passes the effort as `--effort`, which needs `agy` 1.5.x (an older `agy`
+  rejects the flag); a one-shot effort is not checked against the model's
+  thought levels (a live worker's is). Runs unattended via
   `--dangerously-skip-permissions`; set `FLEET_ANTIGRAVITY_SANDBOX=1` to add
   `--sandbox`, but note its terminal restrictions can block the brief's
   acceptance commands. The free tier is ~20 requests/day and one agentic task
@@ -585,7 +588,8 @@ your installed CLI versions — verify once per provider on a throwaway repo:
 
 1. **Codex** (carried from v1): stdin prompt via `codex exec ... -`; `resume`
    flag placement; JSONL field names; your plan's rate-limit message strings.
-2. **Antigravity:** `agy --version` is >= 1.1.1; that `agy -p` with stdout
+2. **Antigravity:** `agy --version` is >= 1.1.1 (1.5.x for `--effort` and live
+   workers); that `agy -p` with stdout
    redirected to a file actually captures the response on your version (the
    1.0.0 non-TTY stdout drop); that `--dangerously-skip-permissions` runs
    unattended in your environment; daily-quota exhaustion message strings
