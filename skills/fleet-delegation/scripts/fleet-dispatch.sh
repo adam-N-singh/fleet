@@ -6,10 +6,11 @@
 #                     [--model <override>] [--effort <level>] [--cwd <dir>]
 #                     [--resume <session_id>] [--task-type <type>]
 #
-# A provider with "live": true in the registry and a codex or grok adapter
-# runs as a live worker instead (fleet.py start, same arguments): the output
-# adds NAME, EFFORT, MODE and WATCH lines. --task-type picks the registry's
-# effort_by_task_type for live workers; one-shot workers ignore it.
+# A provider with "live": true in the registry and a codex, grok or
+# antigravity adapter runs as a live worker instead (fleet.py start, same
+# arguments): the output adds NAME, EFFORT, MODE and WATCH lines. --task-type
+# picks the registry's effort_by_task_type for live workers; one-shot workers
+# ignore it.
 #
 # Output (machine-readable, one field per line):
 #   DISPATCHED + TASK_ID/PROVIDER/MODEL/SESSION/LOG/CHECK   worker running
@@ -89,6 +90,21 @@ fi
 # shellcheck source=/dev/null
 source "$ADAPTER_FILE"
 
+# Live workers: fleet.py start does the rest (CLI lookup, model/effort
+# resolution and validation, cooldown, caps, launch) and prints the DISPATCHED
+# block. This comes before the one-shot checks below: they look for the CLI on
+# PATH only (agy's Windows install folder is not on a desktop-launched PATH, and
+# FLEET_CLI_<NAME> may point at a stub) and refuse --resume for adapters whose
+# one-shot runs cannot resume (agy's live worker can).
+if [[ "$($REG get "$PROVIDER" live false)" == "true" && ( "$ADAPTER" == "codex" || "$ADAPTER" == "grok" || "$ADAPTER" == "antigravity" ) ]]; then
+  LIVE_ARGS=(start --provider "$PROVIDER" --brief "$BRIEF" --cwd "$WORKDIR")
+  [[ -n "$MODEL" ]] && LIVE_ARGS+=(--model "$MODEL")
+  [[ -n "$EFFORT" ]] && LIVE_ARGS+=(--effort "$EFFORT")
+  [[ -n "$RESUME" ]] && LIVE_ARGS+=(--resume "$RESUME")
+  [[ -n "$TASK_TYPE" ]] && LIVE_ARGS+=(--task-type "$TASK_TYPE")
+  exec ${PY} "$SCRIPT_DIR/fleet.py" "${LIVE_ARGS[@]}"
+fi
+
 if ! command -v "$ADAPTER_BIN" >/dev/null 2>&1; then
   echo "PROVIDER_UNAVAILABLE $PROVIDER: '$ADAPTER_BIN' CLI is not installed or not on PATH. Try the next provider in the cascade."
   exit 3
@@ -97,17 +113,6 @@ fi
 if [[ -n "$RESUME" && "$ADAPTER_SUPPORTS_RESUME" != "yes" ]]; then
   echo "ERROR: provider '$PROVIDER' does not support resume. Dispatch a fresh brief that summarizes the prior round." >&2
   exit 2
-fi
-
-# Live workers: fleet.py start does the rest (model/effort resolution and
-# validation, cooldown, caps, launch) and prints the DISPATCHED block.
-if [[ "$($REG get "$PROVIDER" live false)" == "true" && ( "$ADAPTER" == "codex" || "$ADAPTER" == "grok" ) ]]; then
-  LIVE_ARGS=(start --provider "$PROVIDER" --brief "$BRIEF" --cwd "$WORKDIR")
-  [[ -n "$MODEL" ]] && LIVE_ARGS+=(--model "$MODEL")
-  [[ -n "$EFFORT" ]] && LIVE_ARGS+=(--effort "$EFFORT")
-  [[ -n "$RESUME" ]] && LIVE_ARGS+=(--resume "$RESUME")
-  [[ -n "$TASK_TYPE" ]] && LIVE_ARGS+=(--task-type "$TASK_TYPE")
-  exec ${PY} "$SCRIPT_DIR/fleet.py" "${LIVE_ARGS[@]}"
 fi
 
 [[ -n "$MODEL" ]] || MODEL="$($REG get "$PROVIDER" default_model "")"

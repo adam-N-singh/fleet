@@ -358,8 +358,16 @@ def set_model(ident: Identity, name: str, model: str | None = None, effort: str 
         return {"error": "set needs a model, an effort, or both"}
     from . import inspectors  # lazy: spawns the harness on a cache miss
     from .selection import resolve, validate
-    choice = resolve({}, task_type=None, model=model or None, effort=effort or None)
-    errors = validate(choice, inspectors.inspect(st.adapter), harness=st.adapter)
+    snapshot = inspectors.inspect(st.adapter)
+    # An effort alone is for the model the worker is running, not the CLI's
+    # default one (an Orchestrator takes none). Only when the snapshot lists it:
+    # a model it doesn't know keeps the old check.
+    on = model or None
+    if not on and st.model and any(isinstance(m, dict) and m.get("id") == st.model
+                                   for m in (snapshot or {}).get("models") or []):
+        on = st.model
+    choice = resolve({}, task_type=None, model=on, effort=effort or None)
+    errors = validate(choice, snapshot, harness=st.adapter)
     if errors:
         return {"error": "; ".join(errors)}
     args = {k: v for k, v in (("model", model), ("effort", effort)) if v}
@@ -458,8 +466,8 @@ def adopt(ident: Identity, name: str) -> dict:
 # -- start ------------------------------------------------------------------------------
 
 def _is_live(provider: str) -> bool:
-    """fleet-dispatch.sh's test: "live": true on a codex or grok adapter
-    (`registry.py get` prints true for both true and "true")."""
+    """fleet-dispatch.sh's test: "live": true on a codex, grok or antigravity
+    adapter (`registry.py get` prints true for both true and "true")."""
     _, reg = _load_registry()
     entry = ((reg or {}).get("providers") or {}).get(provider)
     if not isinstance(entry, dict):

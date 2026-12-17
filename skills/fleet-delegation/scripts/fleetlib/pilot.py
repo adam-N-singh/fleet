@@ -1,11 +1,11 @@
 """Live worker pilots: start one, run it, report on it.
 
 A pilot is one detached process per live worker (`fleet.py pilot --task-dir
-D`). It holds the worker's driver (Codex or Grok), turns what the driver
-reports into the task's state.json and events.jsonl, delivers the worker's bus
-inbox into its session and tells the supervisor what happened. It exits on its
-own: when the worker is stopped or handed off, fails, dies, or stays idle for
-FLEET_IDLE_TIMEOUT seconds. There is no fleet service; nothing outlives the
+D`). It holds the worker's driver (Codex, Grok or Antigravity), turns what
+the driver reports into the task's state.json and events.jsonl, delivers the
+worker's bus inbox into its session and tells the supervisor what happened.
+It exits on its own: when the worker is stopped or handed off, fails, dies,
+or stays idle for FLEET_IDLE_TIMEOUT seconds. There is no fleet service; nothing outlives the
 pilot but the files it wrote.
 
 Who writes what in a task dir:
@@ -37,7 +37,8 @@ from .bus import SYSTEM_SENDER, USER_NAME, Bus, Message, SendRefused, one_line, 
 from .drivers.base import WORKER_VARS, DriverError, WorkerSpec, without_session_vars, worker_env
 from .events import EventLog
 from .identity import NO_IDENTITY, Identity
-from .paths import NotInRepo, bus_root as default_bus_root, cli_argv, runs_dir as default_runs_dir
+from .paths import (NotInRepo, adapter_cli, bus_root as default_bus_root, cli_argv,
+                    runs_dir as default_runs_dir)
 from .selection import resolve, validate
 from .state import WorkerState, claim_name, display_status, effective_status, read_state, running_counts, write_state
 
@@ -47,7 +48,7 @@ __all__ = ["decide_delivery", "format_injection", "worker_env", "write_control",
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 FLEET_PY = SCRIPTS_DIR / "fleet.py"
 TERMINAL = ("DONE", "HANDED_OFF", "FAILED", "RATE_LIMITED", "AUTH_ERROR", "INCOMPLETE")
-LIVE_ADAPTERS = ("codex", "grok")
+LIVE_ADAPTERS = ("codex", "grok", "antigravity")
 CONTROL_OPS = ("set", "interrupt", "stop", "handoff", "pause", "resume", "release")
 STATUS_CHARS = 300      # of a finished turn's final text, in the status message
 START_WAIT = 15.0       # start_live waits this long for the session id
@@ -330,20 +331,26 @@ def start_live(ident: Identity, *, provider: str, brief_text: str, model: str | 
     adapter = str(entry.get("adapter") or "")
     if adapter not in LIVE_ADAPTERS:
         raise _error(2, f"provider '{provider}' uses adapter '{adapter}', which has no live driver "
-                        f"(live workers run on {' or '.join(LIVE_ADAPTERS)})")
+                        f"(live workers run on {', '.join(LIVE_ADAPTERS[:-1])} or {LIVE_ADAPTERS[-1]})")
+    cli = adapter_cli(adapter)   # the binary's name: Antigravity's is `agy`
     try:
-        cli_argv(adapter)
+        cli_argv(cli)
     except FileNotFoundError:
-        raise StartRefused(3, [f"PROVIDER_UNAVAILABLE {provider}: '{adapter}' CLI is not installed or not "
+        raise StartRefused(3, [f"PROVIDER_UNAVAILABLE {provider}: '{cli}' CLI is not installed or not "
                                "on PATH. Try the next provider in the cascade."], kind="unavailable")
     except ValueError as e:
         raise _error(2, str(e))
 
     choice = resolve(entry, task_type=task_type, model=model, effort=effort)
     from . import inspectors  # lazy: spawns the harness on a cache miss
-    errors = validate(choice, inspectors.inspect(adapter), harness=adapter)
+    snapshot = inspectors.inspect(adapter)
+    errors = validate(choice, snapshot, harness=adapter)
     if errors:
         raise StartRefused(2, [f"ERROR: {e}" for e in errors], kind="error")
+    if adapter == "antigravity" and any(isinstance(m, dict) and m.get("name") == "fleet"
+                                        for m in (snapshot or {}).get("mcp_servers") or []):
+        choice.warnings.append("agy already has an MCP server named 'fleet' (agy mcp list); "
+                               "the worker's injected fleet server may clash with it")
 
     runs = default_runs_dir(os.getcwd()).resolve()
     runs.mkdir(parents=True, exist_ok=True)
@@ -548,6 +555,9 @@ def make_driver(adapter: str, spec: WorkerSpec, emit, *, log_dir: Path):
     if adapter == "grok":
         from .drivers.grok import GrokDriver
         return GrokDriver(spec, emit, log_dir=log_dir)
+    if adapter == "antigravity":
+        from .drivers.antigravity import AntigravityDriver
+        return AntigravityDriver(spec, emit, log_dir=log_dir)
     raise ValueError(f"no live driver for adapter {adapter!r}")
 
 

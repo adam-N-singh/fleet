@@ -241,7 +241,9 @@ expect_contains "$OUT" "COOLDOWN_ACTIVE codex" "--all reports active cooldowns"
 LIVE_REG="$WORK/providers-live.json"
 cat > "$LIVE_REG" <<'EOF'
 {"providers": {"lcodex": {"enabled": true, "adapter": "codex", "access": "subscription",
-                          "default_model": "", "max_workers": 1, "live": true}}}
+                          "default_model": "", "max_workers": 1, "live": true},
+               "lagy": {"enabled": true, "adapter": "antigravity", "access": "subscription",
+                        "max_workers": 1, "live": true}}}
 EOF
 ONESHOT_REG="$WORK/providers-oneshot.json"
 cat > "$ONESHOT_REG" <<'EOF'
@@ -250,6 +252,10 @@ cat > "$ONESHOT_REG" <<'EOF'
 EOF
 FLEET_CLI_CODEX="$("$FLEET_PYTHON" -c 'import json,sys; print(json.dumps([sys.executable, sys.argv[1]]))' "$STUBS/fake_codex_app.py")"
 export FLEET_CLI_CODEX
+# The fake stands in for agy everywhere: without it cli_argv would find the real
+# one in its install folder. Never start a worker or an inspect without it.
+FLEET_CLI_AGY="$("$FLEET_PYTHON" -c 'import json,sys; print(json.dumps([sys.executable, sys.argv[1]]))' "$STUBS/fake_agy.py")"
+export FLEET_CLI_AGY
 export FLEET_BUS="$WORK/bus"
 export FAKE_CODEX_SCRIPT="$WORK/fake-codex-script.json"
 echo '{"turns": [{"fixture": "turn_interrupt.jsonl"}]}' > "$FAKE_CODEX_SCRIPT"
@@ -342,6 +348,20 @@ expect_contains "$OUT" "TASK $LTID" "--all lists live tasks"
 live_kill "$REPO/.fleet-runs/$LTID"
 wait_live_status "$LTID" DONE 10 && pass "stop control ends the live worker as DONE" \
   || fail "stop control ends the live worker as DONE" "$(status "$LTID")"
+
+# Antigravity is a live adapter too. agy is not on this PATH (fleet.py start finds
+# the CLI itself, and FLEET_CLI_AGY is the fake), and agy.sh says "no resume" for
+# one-shot runs: neither may stop a live dispatch in the shell.
+OUT="$(FLEET_AGENT=claude-test FLEET_PROVIDERS="$LIVE_REG" dispatch --provider lagy --brief "$BRIEF")"; RC=$?
+ATID="$(task_id_of "$OUT")"
+[ -n "$ATID" ] && LIVE_TDS+=("$REPO/.fleet-runs/$ATID")
+expect_rc "$RC" 0 "live antigravity dispatch exits 0"
+expect_contains "$OUT" "DISPATCHED" "live antigravity dispatch via fleet-dispatch.sh launches"
+expect_contains "$OUT" "NAME lagy-1" "live antigravity dispatch prints NAME"
+expect_contains "$OUT" "MODE private" "live antigravity dispatch prints MODE private"
+live_kill "$REPO/.fleet-runs/$ATID"
+wait_live_status "$ATID" DONE 10 && pass "stop control ends the live antigravity worker as DONE" \
+  || fail "stop control ends the live antigravity worker as DONE" "$(status "$ATID")"
 
 # ---------- summary ----------------------------------------------------------
 
