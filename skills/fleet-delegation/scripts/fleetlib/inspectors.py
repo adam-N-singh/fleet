@@ -620,6 +620,7 @@ def normalize_antigravity(init: dict | None, session_new: dict | None, configs: 
         _source(snap, "auth", "acp session/new")
         model_opt = _agy_option(session_new, "model") or {}
         start = model_opt.get("currentValue") or ""
+        start_level = (_agy_option(session_new, "thought_level") or {}).get("currentValue") or ""
         for o in model_opt.get("options") or []:
             if not isinstance(o, dict) or not o.get("value"):
                 continue
@@ -633,7 +634,7 @@ def normalize_antigravity(init: dict | None, session_new: dict | None, configs: 
                     entry["efforts"] = [e["value"] for e in level.get("options") or []
                                         if isinstance(e, dict) and e.get("value")]
                     if mid == start:   # agy keeps the level across a switch: only the starting model's is its own
-                        entry["default_effort"] = level.get("currentValue") or ""
+                        entry["default_effort"] = start_level or level.get("currentValue") or ""
                 else:
                     entry["no_effort"] = True
             snap["models"].append(entry)

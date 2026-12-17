@@ -699,6 +699,19 @@ def test_antigravity_model_switch_without_a_chosen_effort_state_follows_the_sess
     assert "--model 'claude-opus-5-5' --effort 'medium'" in _agy_status(live, td)
 
 
+def test_antigravity_start_keeps_the_registry_models_source_and_shows_the_effort_run(live):
+    reg = json.loads(json.dumps(REGISTRY))
+    reg["providers"]["agy"]["default_model"] = "gemini-4-carbon"
+    live.registry(reg)
+    live.script({"prompts": [{}]}, var="FAKE_AGY_SCRIPT")
+    td, _ = live.started(provider="agy")                      # no model or effort asked for
+    live.wait_turns_done(td, 1, sender="agy-1")
+    assert wait_until(lambda: live.state(td).effort == "high")  # what the session runs
+    st = live.state(td)
+    assert (st.model, st.model_source) == ("gemini-4-carbon", "registry:default_model")
+    assert st.effort_source == "cli default"
+
+
 def test_antigravity_mcp_name_clash_warns(live, tmp_path):
     listing = tmp_path / "mcp_list.txt"
     listing.write_text("NAME   TYPE   STATUS   COMMAND/URL\nfleet  stdio  enabled  npx fleet-mcp\n", encoding="utf-8")

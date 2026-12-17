@@ -828,8 +828,9 @@ class Pilot:
             # Antigravity changed the model and the session now runs the level
             # agy picked for it: no effort was chosen, the chosen one was
             # dropped by the switch, or one was refused after it. The state
-            # follows what the session runs.
-            if data.get("model"):
+            # follows what the session runs (at start the model is the one
+            # chosen, so its source stays as it was).
+            if data.get("model") and data["model"] != st.model:
                 st.model, st.model_source = data["model"], "user"
             st.effort, st.effort_source = data.get("effort") or "", "cli default"
 

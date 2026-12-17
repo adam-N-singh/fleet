@@ -56,7 +56,8 @@ Then:
    and include its models, thought levels, plan and quota in the summary. Tell
    the user that each Antigravity inspect opens one session without a prompt
    (no quota is used), which `agy` saves as an untitled conversation in `agy
-   conversations list`.
+   conversations list`; inspect deletes that one conversation when it is done
+   (an error line says if it couldn't).
 
    **Live workers.** Codex, Grok and Antigravity can run as *live* workers that
    Claude Code can steer and message. For these three adapters:

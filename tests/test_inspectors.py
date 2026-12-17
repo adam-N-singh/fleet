@@ -271,6 +271,15 @@ def test_normalize_antigravity_models_efforts_and_defaults():
     assert {s["field"] for s in snap["sources"]} == {"models", "default_model", "auth", "quota", "mcp_servers"}
 
 
+def test_normalize_antigravity_starting_default_comes_from_session_new():
+    # however the sweep was ordered, the starting model's own level is the one session/new reports
+    cfgs = json.loads(json.dumps(fixture("antigravity/configs.json")))
+    inspectors._agy_option(inspectors._result(cfgs["gemini-4-neon"]), "thought_level")["currentValue"] = "low"
+    snap = agy_snap(configs=cfgs)
+    neon = next(m for m in snap["models"] if m["id"] == "gemini-4-neon")
+    assert neon["default_effort"] == "high" and snap["default_effort"] == "high"
+
+
 def test_normalize_antigravity_quota_groups():
     snap = agy_snap()
     groups = {g["name"]: g for g in snap["quota"]["groups"]}

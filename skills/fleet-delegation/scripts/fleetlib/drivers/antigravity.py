@@ -23,15 +23,15 @@ summed over the prompts) follows when the last one returns. Usage comes from
 prompt results only (`usage_update` is ignored), so nothing counts twice.
 
 Effort is Antigravity's `thought_level` config option, whose values depend on
-the model (an Orchestrator has none). Changing the model resets it to the new
-model's default. The driver keeps the effort the worker chose (the spec's, one
-given explicitly, or one carried over) and, after a model change with no effort
-given, applies it again when the new model takes it; otherwise it is dropped (a
-system event says so, with the effort the session now runs) and the new
-model's own default applies. With no chosen effort a model change sends no
-effort: a model's default is never carried to the next. An effort given
-explicitly that the model lacks is an error; when the model did change before
-it, the system event says so too.
+the model (an Orchestrator has none). On a model change agy picks the level
+itself (agy 1.5.32 keeps the current one when the new model takes it). The
+driver keeps the effort the worker chose (the spec's, one given explicitly, or
+one carried over) and, after a model change with no effort given, applies it
+again when the new model takes it; otherwise it is dropped (a system event says
+so, with the effort the session now runs). With no chosen effort a model change
+sends no effort, and a system event says what the session now runs. An effort
+given explicitly that the model lacks is an error; when the model did change
+before it, the system event says so too.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class AntigravityDriver(ProcessDriver):
         self._turn_usage: dict[str, int] = {}
         self._tokens: dict[str, int] = {}    # session totals
         self._levels: list[str] | None = None   # the current model's thought_level values
-        self._chosen: str | None = None      # the effort the worker chose; None: the model's own default
+        self._chosen: str | None = None      # the effort the worker chose; None: agy picks the level
         self._model_names: dict[str, str] = {}
         # set_config_option answers noted so far. A config_option_update is
         # stamped with it when read: one stamped before a later answer was
@@ -183,7 +183,7 @@ class AntigravityDriver(ProcessDriver):
             if failed:
                 config_id, value, e = failed
                 text, data = f"antigravity could not set {config_id} to {value}", {}
-                if model and config_id == EFFORT_ID:   # the model did change: the session runs its default
+                if model and config_id == EFFORT_ID:   # the model did change: the session runs the level agy picked
                     text += f"; the model did change to {model}"
                     data = {"model": model, "effort": self._effort, "model_changed": True}
                 self._emit("system", text, code=e.code, message=e.message, **data)
