@@ -66,16 +66,16 @@ expect_rc "$lines" "1" "the warning is a single line"
 # ---------- fleet-run.cmd -----------------------------------------------------
 
 out="$(bash "$SCRIPTS/fleet-run.cmd" version 2>/dev/null)"; rc=$?
-expect_contains "$out" "fleet 0.8.0" "bash fleet-run.cmd version prints the version"
+expect_contains "$out" "fleet 0.9.0" "bash fleet-run.cmd version prints the version"
 expect_rc "$rc" "0" "bash fleet-run.cmd version exits 0"
 
 out="$("$SCRIPTS/fleet-run.cmd" version 2>/dev/null)"
-expect_rc "$out" "fleet 0.8.0" "executing fleet-run.cmd directly (no bash prefix) works"
+expect_rc "$out" "fleet 0.9.0" "executing fleet-run.cmd directly (no bash prefix) works"
 
 if [ "${OS:-}" = "Windows_NT" ]; then
   out="$(cmd //c "$(cygpath -w "$SCRIPTS/fleet-run.cmd") version" 2>"$WORK/cmd_err" | tr -d '')"; rc=$?
-  expect_contains "$out" "fleet 0.8.0" "cmd.exe fleet-run.cmd version prints the version"
-  expect_rc "$out" "fleet 0.8.0" "cmd.exe stdout is exactly the version (nothing else on stdout)"
+  expect_contains "$out" "fleet 0.9.0" "cmd.exe fleet-run.cmd version prints the version"
+  expect_rc "$out" "fleet 0.9.0" "cmd.exe stdout is exactly the version (nothing else on stdout)"
   expect_rc "$(wc -c < "$WORK/cmd_err" | tr -d ' ')" "0" "cmd.exe stderr is empty"
   expect_rc "$rc" "0" "cmd.exe fleet-run.cmd version exits 0"
   out="$(cmd //c "$(cygpath -w "$SCRIPTS/fleet-run.cmd") bogus" 2>/dev/null)"; rc=$?
@@ -145,7 +145,7 @@ for part in $parts; do
 
   h="$WORK/c-$part-written"; mkdir -p "$h"
   out="$("run_$part" "$h" version 2>"$WORK/err-$part")"; rc=$?
-  expect_rc "$out" "fleet 0.8.0" "$part: first run prints exactly the version"
+  expect_rc "$out" "fleet 0.9.0" "$part: first run prints exactly the version"
   expect_rc "$rc" "0" "$part: first run exits 0"
   expect_rc "$(wc -c < "$WORK/err-$part" | tr -d ' ')" "0" "$part: first run writes nothing to stderr"
   cached="$(cache_of "$h")"
@@ -155,7 +155,7 @@ for part in $parts; do
   expect_contains "$out" "True" "$part: the cached interpreter is a working Python >= 3.10"
   expect_rc "$(ls -A "$h/.fleet" | tr '\n' ' ')" "python-path " "$part: no temp file left beside python-path"
   out="$("run_$part" "$h" version 2>"$WORK/err-$part")"
-  expect_rc "$out" "fleet 0.8.0" "$part: a run from the cache prints exactly the version"
+  expect_rc "$out" "fleet 0.9.0" "$part: a run from the cache prints exactly the version"
   expect_rc "$(wc -c < "$WORK/err-$part" | tr -d ' ')" "0" "$part: a run from the cache writes nothing to stderr"
 
   # The real interpreter, not a stand-in: cmd's `if exist "x\"` holds for some
@@ -163,7 +163,7 @@ for part in $parts; do
   h="$WORK/c-$part-real"; plant "$h" "$REAL_PY"
   out="$(run_bare "$part" "$h" version 2>&1)"; rc=$?
   out="${out%$'\r'}"
-  expect_rc "$out" "fleet 0.8.0" "$part: the cached real interpreter runs with nothing to probe on PATH"
+  expect_rc "$out" "fleet 0.9.0" "$part: the cached real interpreter runs with nothing to probe on PATH"
   expect_rc "$rc" "0" "$part: ... and exits 0"
 
   h="$WORK/c-$part-used"; plant "$h" "$fake"
@@ -176,33 +176,33 @@ for part in $parts; do
   h="$WORK/c-$part-space"; plant "$h" "$spaced"
   out="$("run_$part" "$h" version 2>&1)"
   if [ "$part" = "cmd" ]; then expect_contains "$out" "FAKE-PYTHON" "cmd: a cached path with a space is used"
-  else expect_rc "$out" "fleet 0.8.0" "sh: a cached path with a space is probed past"; fi
+  else expect_rc "$out" "fleet 0.9.0" "sh: a cached path with a space is probed past"; fi
 
   h="$WORK/c-$part-unwritable"; mkdir -p "$h"; printf x > "$h/.fleet"
   out="$("run_$part" "$h" version 2>"$WORK/err-$part")"; rc=$?
-  expect_rc "$out" "fleet 0.8.0" "$part: a cache that cannot be written does not stop the run"
+  expect_rc "$out" "fleet 0.9.0" "$part: a cache that cannot be written does not stop the run"
   expect_rc "$rc" "0" "$part: ... exits 0"
   expect_rc "$(wc -c < "$WORK/err-$part" | tr -d ' ')" "0" "$part: ... and writes nothing to stderr"
 
   h="$WORK/c-$part-stale"; stale="$(native "$WORK/gone/python.exe")"; plant "$h" "$stale"
   out="$("run_$part" "$h" version 2>&1)"
-  expect_rc "$out" "fleet 0.8.0" "$part: a cache naming a missing file falls back to probing"
+  expect_rc "$out" "fleet 0.9.0" "$part: a cache naming a missing file falls back to probing"
   cached="$(cache_of "$h")"
   if [ "$cached" != "$stale" ] && [ -f "$cached" ]; then pass "$part: ... and the stale python-path is rewritten"
   else fail "$part: ... and the stale python-path is rewritten" "cache: [$cached]"; fi
 
   h="$WORK/c-$part-dir"; plant "$h" "$EMPTY_NATIVE"
   out="$("run_$part" "$h" version 2>&1)"
-  expect_rc "$out" "fleet 0.8.0" "$part: a cache naming a directory falls back to probing"
+  expect_rc "$out" "fleet 0.9.0" "$part: a cache naming a directory falls back to probing"
 
   h="$WORK/c-$part-override"; plant "$h" "$fake"
   out="$(FLEET_PYTHON="$REAL_PY" "run_$part" "$h" version 2>&1)"
-  expect_rc "$out" "fleet 0.8.0" "$part: FLEET_PYTHON wins over the cache"
+  expect_rc "$out" "fleet 0.9.0" "$part: FLEET_PYTHON wins over the cache"
   expect_rc "$(cache_of "$h")" "$fake" "$part: ... and the cache is left alone"
 
   h="$WORK/c-$part-nocache"; mkdir -p "$h"
   out="$(FLEET_PYTHON="$REAL_PY" "run_$part" "$h" version 2>&1)"
-  expect_rc "$out" "fleet 0.8.0" "$part: FLEET_PYTHON runs fleet.py"
+  expect_rc "$out" "fleet 0.9.0" "$part: FLEET_PYTHON runs fleet.py"
   if [ ! -e "$h/.fleet/python-path" ]; then pass "$part: FLEET_PYTHON is never cached"
   else fail "$part: FLEET_PYTHON is never cached" "cache: [$(cache_of "$h")]"; fi
 done
