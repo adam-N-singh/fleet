@@ -43,7 +43,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from ..jsonrpc import PEER_CLOSED, RpcError, spawn_peer
+from ..inspectors import agy_acp_silent
+from ..jsonrpc import PEER_CLOSED, TIMEOUT, RpcError, spawn_peer
 from ..paths import cli_argv
 from . import acp
 from .base import DriverError, OpenResult, WorkerSpec, worker_env
@@ -226,7 +227,10 @@ class AntigravityDriver(ProcessDriver):
                 res = peer.request(what, params, timeout=RPC_TIMEOUT)
             except RpcError as e:
                 self._teardown()
-                raise DriverError(f"antigravity {what} failed: {e.message}", kind=classify(e.message, e.data),
+                why = e.message
+                if what == "initialize" and e.code in (PEER_CLOSED, TIMEOUT):   # an agy without `acp`
+                    why = f"{agy_acp_silent(e.code)}; see {self._log_dir / 'agy-acp.err'}"
+                raise DriverError(f"antigravity {what} failed: {why}", kind=classify(e.message, e.data),
                                   code=e.code) from e
         res = res if isinstance(res, dict) else {}
         sid = res.get("sessionId") or self.spec.resume

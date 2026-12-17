@@ -342,6 +342,58 @@ def test_inspect_antigravity_not_signed_in(home, monkeypatch, tmp_path):
     assert not (paths.harness_cache_dir() / "antigravity.json").exists()
 
 
+def acp_starts(env_log):
+    return len(env_log.read_text(encoding="utf-8").splitlines()) if env_log.exists() else 0
+
+
+def test_inspect_antigravity_partial_failure_is_cached_with_its_errors(home, monkeypatch, tmp_path):
+    usage, env_log = tmp_path / "usage.txt", tmp_path / "agy-env.log"
+    usage.write_text("Error: usage is not available\n", encoding="utf-8")
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_USAGE=str(usage), FAKE_AGY_ENV_LOG=str(env_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert len(snap["models"]) == 8 and snap["quota"] == {}
+    assert snap["errors"] == ["agy usage --json: output is not JSON"]
+    assert (paths.harness_cache_dir() / "antigravity.json").exists()   # the models are worth a day
+    again = inspectors.inspect("antigravity")
+    assert again["errors"] == snap["errors"] and len(again["models"]) == 8
+    assert acp_starts(env_log) == 1                                      # no second agy acp session
+
+
+def test_inspect_antigravity_usage_without_groups_is_an_error(home, monkeypatch, tmp_path):
+    usage = tmp_path / "usage.json"
+    usage.write_text(json.dumps({"command": {"data": {}}}), encoding="utf-8")
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_USAGE=str(usage))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["quota"] == {} and len(snap["models"]) == 8
+    assert snap["errors"] == ["agy usage --json: no quota groups in its output"]
+    assert (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+def test_inspect_antigravity_older_than_1_5_skips_the_acp_probe(home, monkeypatch, tmp_path):
+    env_log = tmp_path / "agy-env.log"
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_VERSION="1.1.1\n", FAKE_AGY_ENV_LOG=str(env_log))
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert acp_starts(env_log) == 0
+    assert snap["errors"] == ["agy 1.1.1 is older than 1.5; live workers and model inspection need agy 1.5+ "
+                              "(tested on 1.5.32)"]
+    assert snap["version"] == "1.1.1" and snap["models"] == []
+    assert len(snap["quota"]["groups"]) == 2                            # usage and mcp list still ran
+    assert not (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
+@pytest.mark.parametrize("mode,what", [("exit", "exited before it answered initialize"),
+                                       ("hang", "did not answer initialize")])
+def test_inspect_antigravity_without_agy_acp_says_what_it_needs(home, monkeypatch, tmp_path, mode, what):
+    agy_env(monkeypatch, tmp_path, FAKE_AGY_NO_ACP=mode)
+    monkeypatch.setattr(inspectors, "RPC_TIMEOUT", 1.0)
+    snap = inspectors.inspect("antigravity", refresh=True)
+    assert snap["models"] == []
+    assert [e for e in snap["errors"] if "acp" in e] == [
+        f"antigravity acp: `agy acp` {what}; live workers and model inspection "
+        "need agy 1.5+ (tested on 1.5.32)"]
+    assert not (paths.harness_cache_dir() / "antigravity.json").exists()
+
+
 def test_inspect_antigravity_without_the_cli_reports_an_error(home, tmp_path, monkeypatch):
     empty = tmp_path / "emptybin"
     empty.mkdir()

@@ -14,6 +14,7 @@ from fleetlib.drivers import acp
 from fleetlib.drivers import antigravity as agy_mod
 from fleetlib.drivers.antigravity import AntigravityDriver
 from fleetlib.drivers.base import DriverError, WorkerSpec
+from fleetlib.jsonrpc import PEER_CLOSED, TIMEOUT
 
 STUBS = Path(__file__).resolve().parent / "stubs"
 FAKE = STUBS / "fake_agy.py"
@@ -47,7 +48,8 @@ def agy(tmp_path, monkeypatch):
     every driver is closed at teardown. .requests() / .notifications() /
     .answers() / .envs() / .configs() read what the fake recorded."""
     monkeypatch.setenv("FLEET_CLI_AGY", json.dumps([sys.executable, str(FAKE)]))
-    for var in ("FAKE_AGY_FAIL", "FAKE_AGY_ERROR", "FAKE_AGY_SCRIPT", "FAKE_AGY_MCP_LIST"):
+    for var in ("FAKE_AGY_FAIL", "FAKE_AGY_ERROR", "FAKE_AGY_SCRIPT", "FAKE_AGY_MCP_LIST", "FAKE_AGY_NO_ACP",
+                "FAKE_AGY_VERSION", "FAKE_AGY_USAGE"):
         monkeypatch.delenv(var, raising=False)
     log, env_log = tmp_path / "fake-requests.jsonl", tmp_path / "fake-env.jsonl"
     monkeypatch.setenv("FAKE_AGY_LOG", str(log))
@@ -185,6 +187,21 @@ def test_open_without_the_cli_raises(agy, monkeypatch):
     d, _ = agy.make()
     with pytest.raises(DriverError, match="^antigravity: agy not found on PATH$"):
         d.open()
+
+
+@pytest.mark.parametrize("mode,what,code", [("exit", "exited before it answered initialize", PEER_CLOSED),
+                                            ("hang", "did not answer initialize", TIMEOUT)])
+def test_open_with_an_agy_without_acp_says_what_it_needs(agy, monkeypatch, mode, what, code):
+    monkeypatch.setenv("FAKE_AGY_NO_ACP", mode)
+    monkeypatch.setattr(agy_mod, "RPC_TIMEOUT", 1.0)
+    d, _ = agy.make()
+    with pytest.raises(DriverError) as ei:
+        d.open()
+    log = agy.tmp / "logs" / "agy-acp.err"
+    assert str(ei.value) == (f"antigravity initialize failed: `agy acp` {what}; live workers and model "
+                             f"inspection need agy 1.5+ (tested on 1.5.32); see {log}")
+    assert ei.value.kind == "other" and ei.value.code == code
+    assert not d.alive and not d.running
 
 
 def test_resume_uses_session_resume_and_reapplies_config(agy):

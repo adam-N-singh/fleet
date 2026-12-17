@@ -1,10 +1,10 @@
 """Fake Antigravity CLI for tests (run as `python fake_agy.py ...`, standard library only).
 
 argv:
-  --version                  prints tests/fixtures/antigravity/version.txt
-  usage --json               prints usage.json
+  --version                  prints tests/fixtures/antigravity/version.txt (or FAKE_AGY_VERSION)
+  usage --json               prints usage.json (or the file named by FAKE_AGY_USAGE)
   mcp list                   prints mcp_list.txt (or the file named by FAKE_AGY_MCP_LIST)
-  acp                        newline-delimited JSON-RPC (ACP) on stdio
+  acp                        newline-delimited JSON-RPC (ACP) on stdio (see FAKE_AGY_NO_ACP)
 
 The agent answers from the results recorded in tests/fixtures/antigravity/ (probe_agy_acp.py):
 
@@ -45,6 +45,10 @@ Other env:
   FAKE_AGY_ENV_LOG=<file>     appends {argv, fleet, auto_update} per `acp` start: the argv after the
                               program, the FLEET_* values, AGY_CLI_DISABLE_AUTO_UPDATE (or null)
   FAKE_AGY_MCP_LIST=<file>    what `mcp list` prints instead of mcp_list.txt
+  FAKE_AGY_USAGE=<file>       what `usage --json` prints instead of usage.json
+  FAKE_AGY_VERSION=<text>     what `--version` prints instead of version.txt
+  FAKE_AGY_NO_ACP=exit|hang   an agy without `acp`: `exit` prints an unknown-command line on stderr and
+                              exits 1 at once; `hang` reads nothing and answers nothing (for 30 s)
 """
 import copy
 import itertools
@@ -276,9 +280,15 @@ class Agent:
 
 def main(argv):
     if argv == ["--version"]:
-        sys.stdout.buffer.write((FIX / "version.txt").read_bytes())
+        version = os.environ.get("FAKE_AGY_VERSION")
+        sys.stdout.buffer.write(version.encode("utf-8") if version else (FIX / "version.txt").read_bytes())
     elif argv == ["usage", "--json"]:
-        sys.stdout.buffer.write((FIX / "usage.json").read_bytes())
+        sys.stdout.buffer.write(Path(os.environ.get("FAKE_AGY_USAGE") or FIX / "usage.json").read_bytes())
+    elif argv[:1] == ["acp"] and os.environ.get("FAKE_AGY_NO_ACP") == "hang":
+        time.sleep(30)
+    elif argv[:1] == ["acp"] and os.environ.get("FAKE_AGY_NO_ACP"):
+        print('Error: unknown command "acp" for "agy"', file=sys.stderr)
+        return 1
     elif argv == ["mcp", "list"]:
         sys.stdout.buffer.write(Path(os.environ.get("FAKE_AGY_MCP_LIST") or FIX / "mcp_list.txt").read_bytes())
     elif argv[:1] == ["acp"]:

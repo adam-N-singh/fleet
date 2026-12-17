@@ -24,7 +24,7 @@ from typing import Any
 
 from . import paths
 from .bus import _replace_retry, file_lock
-from .jsonrpc import RpcError, kill_tree, spawn_peer
+from .jsonrpc import PEER_CLOSED, TIMEOUT, RpcError, kill_tree, spawn_peer
 
 SNAPSHOT_KEYS = ("harness", "version", "checked_at", "auth", "quota", "default_model",
                  "default_effort", "models", "tools", "skills", "mcp_servers", "plugins",
@@ -36,6 +36,9 @@ RPC_TIMEOUT = 60.0      # one app-server / ACP request
 CLIENT_VERSION = "0.8"
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+AGY_MIN = (1, 5)        # `agy acp` and the per-model thought levels came with agy 1.5
+AGY_NEED = "live workers and model inspection need agy 1.5+ (tested on 1.5.32)"
 
 
 # -- shared helpers ------------------------------------------------------------
@@ -577,7 +580,7 @@ def _agy_option(result: Any, option_id: str) -> dict | None:
 def _agy_quota(usage_json: str | None, names: dict[str, str]) -> dict:
     """`agy usage --json` -> {"groups": [...]}; names maps a model's display
     name to its id (a group's description lists its models by display name).
-    {} when the text is not that JSON."""
+    {} when the text is not that JSON (normalize_antigravity reports it)."""
     try:
         groups = json.loads(usage_json or "")["command"]["data"]["groups"]
     except (ValueError, KeyError, TypeError):
@@ -642,11 +645,25 @@ def normalize_antigravity(init: dict | None, session_new: dict | None, configs: 
     if quota:
         snap["quota"] = quota
         _source(snap, "quota", "agy usage --json", len(quota["groups"]))
+    elif usage_json is not None:
+        snap["errors"].append("agy usage --json: no quota groups in its output")
 
     if mcp_text is not None:
         snap["mcp_servers"] = parse_agy_mcp_list(mcp_text)
         _source(snap, "mcp_servers", "agy mcp list", len(snap["mcp_servers"]))
     return snap
+
+
+def agy_acp_silent(code: int) -> str:
+    """Why `initialize` got no answer (PEER_CLOSED or TIMEOUT): an agy without
+    `acp`, or one too old to speak it."""
+    what = "exited before it answered initialize" if code == PEER_CLOSED else "did not answer initialize"
+    return f"`agy acp` {what}; {AGY_NEED}"
+
+
+def _agy_too_old(version: str) -> bool:
+    m = re.match(r"(\d+)\.(\d+)", version or "")
+    return m is not None and (int(m.group(1)), int(m.group(2))) < AGY_MIN
 
 
 def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: list[str],
@@ -665,7 +682,12 @@ def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: li
         proc, peer = spawn_peer(argv + ["acp"], cwd=scratch, env=env, stderr_path=logdir / "agy.err",
                                 on_notification=lambda m, p: None, framing="lines")
         peer.start()
-        init = peer.request("initialize", acp.INITIALIZE, timeout=RPC_TIMEOUT)
+        try:
+            init = peer.request("initialize", acp.INITIALIZE, timeout=RPC_TIMEOUT)
+        except RpcError as e:
+            if e.code in (PEER_CLOSED, TIMEOUT):
+                raise RpcError(e.code, agy_acp_silent(e.code)) from e
+            raise
         try:
             session = peer.request("session/new", {"cwd": str(scratch), "mcpServers": []}, timeout=RPC_TIMEOUT)
         except RpcError as e:
@@ -686,7 +708,10 @@ def _agy_session(argv: list[str], scratch: Path, env: dict[str, str], errors: li
                 peer.request("session/close", {"sessionId": sid}, timeout=10.0)
             except RpcError:
                 pass
-    except (RpcError, OSError, ConnectionError) as e:
+    except RpcError as e:
+        errors.append(f"antigravity acp: {e.message}" if e.code in (PEER_CLOSED, TIMEOUT) else
+                      f"antigravity acp: {e}")
+    except (OSError, ConnectionError) as e:
         errors.append(f"antigravity acp: {e}")
     finally:
         if peer is not None:
@@ -716,19 +741,22 @@ def _inspect_antigravity() -> dict:
         snap = normalize_antigravity(None, None, None, None, None, "")
         snap["errors"].append(f"agy {vtext}")
         return snap
+    version = _version_of(vtext)
     errors: list[str] = []
     acp_errors: list[str] = []
+    if _agy_too_old(version):   # no `agy acp` to probe: the models stay unknown
+        acp_errors.append(f"agy {version} is older than 1.5; {AGY_NEED}")
     with ThreadPoolExecutor(max_workers=3) as pool:
         futs = {key: pool.submit(_run, argv + args, cwd=str(scratch), env=env, timeout=60.0)
                 for key, args in (("usage", ["usage", "--json"]), ("mcp", ["mcp", "list"]))}
-        acp_run = pool.submit(_agy_session, argv, scratch, env, acp_errors)
+        acp_run = None if acp_errors else pool.submit(_agy_session, argv, scratch, env, acp_errors)
         texts: dict[str, str | None] = {}
         for key, f in futs.items():
             good, text = f.result()
             texts[key] = text if good else None
             if not good:
                 errors.append(f"agy {text}")
-        init, session, configs, signed_out = acp_run.result()
+        init, session, configs, signed_out = acp_run.result() if acp_run else (None, None, {}, False)
     if texts["usage"] is not None:
         try:
             json.loads(texts["usage"])
@@ -736,7 +764,7 @@ def _inspect_antigravity() -> dict:
             errors.append("agy usage --json: output is not JSON")
             texts["usage"] = None
     errors += acp_errors
-    snap = normalize_antigravity(init, session, configs, texts["usage"], texts["mcp"], _version_of(vtext))
+    snap = normalize_antigravity(init, session, configs, texts["usage"], texts["mcp"], version)
     if signed_out:
         snap["auth"]["logged_in"] = False
     snap["errors"] += errors
@@ -1048,8 +1076,11 @@ def _inspect(harness: str, *, refresh: bool, registry: dict | None) -> dict:
         else:
             snap = _inspect_shallow(harness, registry if registry is not None else _load_registry())
         snap = _scrub(snap)
-        if not snap["errors"]:
-            _write_cache(snap)  # a failure must not stick for 24 h
+        # A failure must not stick for 24 h. But an Antigravity snapshot with
+        # models is kept with its other errors (shown, not blocking): each probe
+        # opens an `agy acp` session that agy saves as a conversation.
+        if not snap["errors"] or (harness == "antigravity" and snap["models"]):
+            _write_cache(snap)
         return snap
     except Exception as e:  # inspect() is a status probe: report, don't raise
         snap = _empty(harness)
