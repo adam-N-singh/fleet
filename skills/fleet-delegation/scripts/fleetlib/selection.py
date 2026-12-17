@@ -8,7 +8,9 @@ Precedence (an empty string anywhere means "unset"):
 `validate` checks a Choice against an inspect snapshot (the caller supplies it;
 this module never runs inspect). It returns ERRORS only; warnings are appended
 to `choice.warnings`. Callers refuse when the returned list is non-empty and
-show `choice.warnings` either way.
+show `choice.warnings` either way. An effort that came from the registry (not the user)
+and that the target model lacks (or a model with `no_effort`) is dropped with a warning
+instead of failing: the model's own default applies.
 """
 from __future__ import annotations
 
@@ -81,7 +83,19 @@ def validate(choice: Choice, snapshot: dict | None, *, harness: str) -> list[str
 
     if choice.effort and target is not None:
         supported = target.get("efforts") or []
-        if supported and choice.effort not in supported:
+        no_effort = bool(target.get("no_effort"))
+        lacks = no_effort or (supported and choice.effort not in supported)
+        if lacks and choice.effort_source.startswith("registry:"):
+            # a registry effort is a standing default for many models: drop it, don't fail the run
+            choice.warnings.append(
+                f"effort '{choice.effort}' ({choice.effort_source}) dropped: {target['id']} "
+                + (f"takes {', '.join(supported)}" if supported and not no_effort else "takes no effort")
+                + "; the model's own default applies")
+            choice.effort, choice.effort_source = "", CLI_DEFAULT
+        elif no_effort:
+            takers = ", ".join(str(m.get("id")) for m in models if m.get("efforts") and not m.get("no_effort"))
+            errors.append(f"model '{target['id']}' takes no effort. Models that take one: {takers}")
+        elif lacks:
             errors.append(f"effort '{choice.effort}' is not supported by {target['id']}. "
                           f"Supported: {', '.join(supported)}")
     return errors
